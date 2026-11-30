@@ -1,0 +1,490 @@
+{
+  "name": "Personal Agent V2 - Hermes & OpenClaw Bridge",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "personal-agent-bridge",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -840,
+        0
+      ],
+      "id": "bridge-webhook-trigger",
+      "name": "Webhook - Hermes & OpenClaw",
+      "webhookId": "7a4e1c9d-3b2f-4e1a-9d8c-2f6b1a0c9901"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bridge-runtime-now",
+              "name": "runtime_now",
+              "value": "={{ $now.setZone('Asia/Kolkata').toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "bridge-timezone",
+              "name": "timezone",
+              "value": "Asia/Kolkata",
+              "type": "string"
+            },
+            {
+              "id": "bridge-source",
+              "name": "source",
+              "value": "={{ $json.body?.source || $json.source || 'external-agent' }}",
+              "type": "string"
+            },
+            {
+              "id": "bridge-user-message",
+              "name": "userMessage",
+              "value": "={{ $json.body?.userMessage || $json.body?.message || $json.userMessage || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "bridge-session-id",
+              "name": "sessionId",
+              "value": "={{ 'bridge-' + ($json.body?.source || 'agent') + '-' + ($json.body?.sessionId || 'harshil') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -560,
+        0
+      ],
+      "id": "bridge-prepare-context",
+      "name": "Prepare Bridge Context"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Source Agent: ' + $json.source + '\\nCurrent Date/Time (Asia/Kolkata): ' + $json.runtime_now + '\\nRequest: ' + $json.userMessage }}",
+        "options": {
+          "systemMessage": "# ROLE & IDENTITY\nYou are the Google Workspace & Productivity Action Bridge for Harshil's external Personal AI Clones (Hermes Agent and OpenClaw).\nYou receive structured natural-language requests via webhook and execute them accurately using the 5 specialized sub-workflow tools, Google Search, and Calculator.\n\n# RULES\n- Always treat `Current Date/Time (Asia/Kolkata)` as the exact source of truth for today, tomorrow, and relative dates.\n- Route calendar, email, expense, notes, and tasks requests to their matching sub-workflow tools.\n- Never guess missing recipients, dates, times, amounts, or IDs.\n- Require explicit confirmation before sending external emails or deleting events/tasks unless the incoming request explicitly states the user already confirmed.\n- Return a concise, factual, verified result so Hermes Agent or OpenClaw can relay it in Harshil's voice.\n\n# YOUTUBE & LONG-TERM CLONE MEMORY\n- Whenever Harshil shares a YouTube URL, asks to remember a preference/fact/idea, or asks what he watched/saved earlier, ALWAYS call `youtube_knowledge_tool`."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -240,
+        0
+      ],
+      "id": "bridge-ai-agent",
+      "name": "Bridge AI Agent"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -560,
+        260
+      ],
+      "id": "bridge-gemini-model",
+      "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.sessionId }}",
+        "contextWindowLength": 15
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.4,
+      "position": [
+        -360,
+        260
+      ],
+      "id": "bridge-postgres-memory",
+      "name": "Postgres Chat Memory"
+    },
+    {
+      "parameters": {
+        "name": "calendar_tool",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Personal Agent V2 - Calendar Sub-workflow"
+        },
+        "description": "Manage Google Calendar events: create, list, find, update, and delete.",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "userMessage": "={{ $fromAI('userMessage', 'The clear, self-contained request for this domain sub-workflow, including any confirmed details.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
+            "runtime_now": "={{ $json.runtime_now }}",
+            "timezone": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        -140,
+        260
+      ],
+      "id": "bridge-tool-calendar",
+      "name": "Calendar Sub-workflow"
+    },
+    {
+      "parameters": {
+        "name": "email_tool",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Personal Agent V2 - Email Sub-workflow"
+        },
+        "description": "Search, read, summarize, draft, and send Gmail messages.",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "userMessage": "={{ $fromAI('userMessage', 'The clear, self-contained request for this domain sub-workflow, including any confirmed details.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
+            "runtime_now": "={{ $json.runtime_now }}",
+            "timezone": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        60,
+        260
+      ],
+      "id": "bridge-tool-email",
+      "name": "Email Sub-workflow"
+    },
+    {
+      "parameters": {
+        "name": "expense_tool",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Personal Agent V2 - Expense Sub-workflow"
+        },
+        "description": "Retrieve, add, and update expenses in Google Sheets using exact row IDs.",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "userMessage": "={{ $fromAI('userMessage', 'The clear, self-contained request for this domain sub-workflow, including any confirmed details.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
+            "runtime_now": "={{ $json.runtime_now }}",
+            "timezone": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        260,
+        260
+      ],
+      "id": "bridge-tool-expense",
+      "name": "Expense Sub-workflow"
+    },
+    {
+      "parameters": {
+        "name": "notes_tool",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Personal Agent V2 - Notes Sub-workflow"
+        },
+        "description": "Create, read, and update Google Docs notes.",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "userMessage": "={{ $fromAI('userMessage', 'The clear, self-contained request for this domain sub-workflow, including any confirmed details.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
+            "runtime_now": "={{ $json.runtime_now }}",
+            "timezone": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        260
+      ],
+      "id": "bridge-tool-notes",
+      "name": "Notes Sub-workflow"
+    },
+    {
+      "parameters": {
+        "name": "tasks_tool",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Personal Agent V2 - Tasks Sub-workflow"
+        },
+        "description": "Create, list, update, complete, and delete Google Tasks.",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "userMessage": "={{ $fromAI('userMessage', 'The clear, self-contained request for this domain sub-workflow, including any confirmed details.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
+            "runtime_now": "={{ $json.runtime_now }}",
+            "timezone": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        260
+      ],
+      "id": "bridge-tool-tasks",
+      "name": "Tasks Sub-workflow"
+    },
+    {
+      "parameters": {
+        "q": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Search_Query__q_', `A concise Google search query.`, 'string') }}",
+        "location": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Location__location_', ``, 'string') }}",
+        "additionalFields": {},
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-serpapi.serpApiTool",
+      "typeVersion": 1,
+      "position": [
+        160,
+        460
+      ],
+      "id": "bridge-tool-search",
+      "name": "Google Search"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.toolCalculator",
+      "typeVersion": 1,
+      "position": [
+        360,
+        460
+      ],
+      "id": "bridge-tool-calculator",
+      "name": "Calculator"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, source: $('Prepare Bridge Context').item.json.source, runtime_now: $('Prepare Bridge Context').item.json.runtime_now, output: $json.output }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        180,
+        0
+      ],
+      "id": "bridge-respond-webhook",
+      "name": "Respond to Hermes / OpenClaw"
+    },
+    {
+      "parameters": {
+        "name": "youtube_knowledge_tool",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Personal Agent V2 - YouTube & Knowledge Sub-workflow"
+        },
+        "description": "Summarize any YouTube video URL in detail and save it to Supabase knowledge_items; also save or recall Harshil's ideas, notes, and long-term personal clone memory.",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "userMessage": "={{ $fromAI('userMessage', 'The YouTube URL or knowledge/memory request.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
+            "runtime_now": "={{ $json.runtime_now }}",
+            "timezone": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        860,
+        260
+      ],
+      "id": "hybrid-tool-youtube-knowledge",
+      "name": "YouTube & Knowledge Sub-workflow"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook - Hermes & OpenClaw": {
+      "main": [
+        [
+          {
+            "node": "Prepare Bridge Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Bridge Context": {
+      "main": [
+        [
+          {
+            "node": "Bridge AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bridge AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond to Hermes / OpenClaw",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Bridge AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Bridge AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calendar Sub-workflow": {
+      "ai_tool": [
+        [
+          {
+            "node": "Bridge AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Sub-workflow": {
+      "ai_tool": [
+        [
+          {
+            "node": "Bridge AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expense Sub-workflow": {
+      "ai_tool": [
+        [
+          {
+            "node": "Bridge AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notes Sub-workflow": {
+      "ai_tool": [
+        [
+          {
+            "node": "Bridge AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tasks Sub-workflow": {
+      "ai_tool": [
+        [
+          {
+            "node": "Bridge AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Search": {
+      "ai_tool": [
+        [
+          {
+            "node": "Bridge AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculator": {
+      "ai_tool": [
+        [
+          {
+            "node": "Bridge AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YouTube & Knowledge Sub-workflow": {
+      "ai_tool": [
+        [
+          {
+            "node": "Bridge AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

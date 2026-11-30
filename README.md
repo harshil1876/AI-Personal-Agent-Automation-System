@@ -1,105 +1,118 @@
-# AI Personal Agent & Automation System
+# AI Personal Agent & Automation System (Personal AI OS V2)
 
-> A self-hosted AI executive assistant that turns natural-language requests into practical, multi-step automations.
+> A self-hosted, multi-agent Personal AI Executive Assistant powered by n8n, Google Gemini, Supabase, PostgreSQL, Hermes Agent, and OpenClaw — controlled from a single unified Slack interface (Desktop & Mobile).
 
-![Status](https://img.shields.io/badge/status-active%20development-orange)
+![Status](https://img.shields.io/badge/status-active-brightgreen)
 ![Self-hosted](https://img.shields.io/badge/deployment-self--hosted-blue)
-![License](https://img.shields.io/badge/license-to%20be%20decided-lightgrey)
-
-A self-hosted personal AI executive assistant built with n8n and Google Gemini. It uses Slack as a conversational interface and modular tools for web search, email, calendar, expenses, notes, and task management.
-
-The system executes multi-step actions from natural-language commands, persists conversational memory in PostgreSQL, and exposes the local n8n instance securely through a Cloudflare Tunnel and custom domain.
+![Architecture](https://img.shields.io/badge/architecture-hybrid%20sub--workflows-purple)
 
 ## Overview
 
-This project combines conversational AI with reliable workflow automation. Users interact through Slack while the agent coordinates Google Calendar, Gmail, Google Sheets, Google Docs, Google Tasks, web search, expense tracking, notes, and scheduling workflows.
+This system turns **Slack** (Desktop and Mobile) into a unified remote control for your productivity, intelligence briefings, cloud memory, and local Windows PC automation.
 
-## Features
+Incoming requests in Slack route through a **Cloudflare Tunnel** to a self-hosted **n8n V2** instance running in Docker. The **Hybrid Main AI Agent** (Google Gemini 2.5 Flash) delegates specialized actions to modular domain sub-workflows, persists conversation memory in **PostgreSQL**, stores long-term knowledge and cross-agent shared context in **Supabase**, and delegates local Windows PC tasks to **Hermes Agent / OpenClaw** via a local HTTP bridge.
 
-- Natural-language Slack interface with loop prevention
-- Gemini-powered tool selection and multi-step automation
-- PostgreSQL-backed persistent chat memory
-- Google Calendar, Gmail, Google Docs, Google Sheets, and Google Tasks integrations
-- Web search through SerpAPI
-- Local Docker-based n8n and PostgreSQL services
-- Secure external webhook access through Cloudflare Tunnel
-- Asia/Kolkata timezone-aware date and time handling
+---
+
+## Capabilities
+
+### 1. Unified Slack Assistant (`#personal-agent-v2`)
+- Natural-language chat from Slack Desktop or Mobile with bot-loop prevention and `Asia/Kolkata` timezone-aware date/time handling (`runtime_now`).
+- **Google Calendar:** Create, list, find, update, and delete events with conflict checking.
+- **Gmail:** Search, read, summarize, create safe drafts, and send confirmed emails.
+- **Expense Tracking (Google Sheets):** Retrieve, add, and update expenses using exact row IDs.
+- **Notes (Google Docs):** Create, read, and append/update notes without accidental overwrites.
+- **Task Management (Google Tasks):** Create, list, update, complete, and delete tasks with due dates.
+- **Web Search & Math:** Live web search via SerpAPI and exact arithmetic via Calculator.
+- **Google Drive (Ready):** Search Drive files and folders via the Drive sub-workflow template.
+
+### 2. Daily 8:00 AM IST Intelligence & Email Briefing (Catch-Up Safe)
+- Runs every 30 minutes with a **Supabase Catch-Up Gate** (`daily_briefings` table): if the PC/Docker is off at 8:00 AM and booted later in the day, it still delivers today's briefing automatically once and never duplicates.
+- **AI & Technology Pulse:** Aggregates Reddit (`r/LocalLLaMA`, `r/artificial`), Hacker News, YouTube AI channels, Medium AI, and Google News.
+- **Business & Geopolitics:** Aggregates India and Global business & geopolitics headlines.
+- **Important Emails Digest:** Summarizes important Gmail messages from yesterday and today (with graceful fallback if OAuth needs reconnect).
+
+### 3. YouTube Full-Video Analyst & Cloud Knowledge Base
+- Paste any YouTube URL in Slack to extract transcript/metadata, generate an executive brief + key takeaways, and archive it permanently in Supabase (`knowledge_items`).
+- Save and recall long-term personal preferences, facts, and rules in Supabase (`clone_memory`).
+
+### 4. Local PC Auto-Delegation & Cross-Agent Shared Memory
+- **Hermes Agent & OpenClaw Integration:** Local Windows PC tasks (reading local files/PDFs/folders, running scripts, deep research) are delegated via `tools/hermes_pc_bridge.py` (`http://host.docker.internal:8787/run`) and the `Personal Agent V2 - Hermes & OpenClaw Bridge` webhook.
+- **Shared Context (`shared_context`):** Cross-channel/cross-agent memory in Supabase so n8n, Hermes Agent, and OpenClaw share recent context.
+
+### 5. Safety, Audit Trail & Error Monitoring
+- Global **Error & OAuth Monitor** (`Personal Agent V2 - Error & OAuth Monitor`) logs workflow/credential failures to Supabase (`action_audit_log`) and sends instant alerts to Slack.
+
+---
 
 ## Architecture
 
 ```text
-Slack → Cloudflare Tunnel → n8n (V2) → Google Gemini
-                                  ├── PostgreSQL memory
-                                  ├── Google productivity tools
-                                  └── SerpAPI web search
+Slack (Desktop & Mobile) ──► Cloudflare Tunnel (hooks.personalaios.app) ──► n8n V2 (Docker :5679)
+                                                                                 │
+                 ┌───────────────────────────────────────────────────────────────┤
+                 ▼                                                               ▼
+   Personal Agent V2 - Hybrid Main                                Daily 8AM Intelligence Briefing
+   (Gemini 2.5 Flash + Postgres Memory)                           (30-min Catch-Up Gate + Feeds + Gmail)
+         ├── Calendar Sub-workflow                                               │
+         ├── Email Sub-workflow                                                  ▼
+         ├── Expense Sub-workflow                                       Supabase Cloud Brain
+         ├── Notes Sub-workflow                                   (daily_briefings, knowledge_items,
+         ├── Tasks Sub-workflow                                    clone_memory, shared_context,
+         ├── YouTube & Knowledge Sub-workflow ───────────────────► action_audit_log)
+         ├── Drive Sub-workflow
+         ├── Hermes PC Sub-workflow ──► Local PC Bridge (:8787) ──► Hermes Agent / OpenClaw
+         ├── Google Search (SerpAPI) & Calculator
+         └── Error & OAuth Monitor ──► Slack Alerts + Audit Log
 ```
+
+---
 
 ## Tech Stack
 
-`n8n` · `Google Gemini` · `PostgreSQL` · `Slack` · `Google APIs` · `SerpAPI` · `Cloudflare` · `Docker`
+`n8n` · `Google Gemini 2.5 Flash` · `Supabase` · `PostgreSQL` · `Slack` · `Hermes Agent` · `OpenClaw` · `Google Workspace APIs` · `SerpAPI` · `Cloudflare Tunnel` · `Docker` · `Python`
 
-## Project Structure
-
-```text
-.
-├── docs/                 # Architecture, policy, and design decisions
-├── infrastructure/      # V2 Docker Compose configuration
-├── tools/                # Safe workflow-template utilities
-├── workflow-exports/     # Reviewed, secret-free n8n templates
-├── workflows/            # Workflow documentation and placeholders
-├── .env.example          # Environment variable template
-└── README.md
-```
+---
 
 ## Repository Layout
 
-- `infrastructure/` — V2 Docker Compose configuration
-- `docs/` — architecture, approval policy, and implementation decisions
-- `workflow-exports/` — reviewed, secret-free n8n workflow templates
-- `tools/` — utilities for preparing safe workflow templates
+```text
+.
+├── docs/                           # Architecture, policy, and design decisions
+├── infrastructure/                 # V2 Docker Compose configuration (n8n + Postgres)
+├── tools/                          # Local utilities including hermes_pc_bridge.py
+├── workflow-exports/               # Reviewed, secret-free n8n workflow templates
+│   ├── Personal Agent V2 - hybrid main template.json
+│   ├── Personal Agent V2 - daily 8am briefing template.json
+│   ├── Personal Agent V2 - agent bridge template.json
+│   ├── Personal Agent V2 - error monitor template.json
+│   └── sub-workflows/
+│       ├── Calendar Sub-workflow.json
+│       ├── Email Sub-workflow.json
+│       ├── Expense Sub-workflow.json
+│       ├── Notes Sub-workflow.json
+│       ├── Tasks Sub-workflow.json
+│       ├── YouTube & Knowledge Sub-workflow.json
+│       ├── Hermes PC Sub-workflow.json
+│       └── Drive Sub-workflow.json
+├── .env.example                    # Environment variable template
+└── README.md
+```
 
-## Getting Started
+---
 
-### Prerequisites
+## Local Setup & Daily Operation
 
-- Docker Desktop
-- Slack app and workspace
-- Google Cloud project with required APIs enabled
-- Google Gemini API access
-- SerpAPI access for web search
-- Cloudflare account and domain for external webhooks
-
-### Local setup
-
-1. Install Docker Desktop and start it.
-2. Copy `.env.example` to `.env` and set a local PostgreSQL password.
-3. Start PostgreSQL with:
-   `docker compose --env-file .env -f infrastructure/docker-compose.v2.yml up -d postgres-v2`
-4. Start or import the V2 n8n workflow on port `5679`.
-5. Add credentials directly in n8n for Slack, Gemini, Google, and SerpAPI.
-
-6. Configure the Cloudflare Tunnel route to the V2 webhook endpoint when external Slack events are required.
-
-Never commit `.env`, OAuth tokens, API keys, Slack secrets, or Cloudflare tunnel tokens. The legacy n8n workflow on port `5678` is intentionally outside this project.
+1. **Start Docker Stack:**
+   ```powershell
+   docker compose --env-file .env -f infrastructure/docker-compose.v2.yml up -d
+   ```
+2. **Import Secret-Free Templates:** Import the templates from `workflow-exports/` into n8n (`http://localhost:5679`) and connect your credentials directly inside n8n (Slack, Gemini, Google OAuth, SerpAPI, Postgres, Supabase).
+3. **Optional — Start Local PC Bridge** (for Hermes/OpenClaw local PC tasks):
+   ```powershell
+   python tools/hermes_pc_bridge.py
+   ```
 
 ## Security
 
-Never commit `.env` files, API keys, OAuth tokens, Slack secrets, Cloudflare tunnel tokens, private workflow exports, or personal email/calendar/expense data. Credentials belong in n8n or local environment configuration only.
-
-The legacy n8n workflow on port `5678` is intentionally separate from V2.
-
-## Status
-
-The V2 foundation, Docker/PostgreSQL persistence, Cloudflare webhook route, Slack entry point, Gemini agent, Google tools, search, and persistent memory have been validated incrementally. Production deployment still requires an always-on host; a local laptop must remain powered on for the local tunnel and containers to run.
-
-## Roadmap
-
-- Structured intent extraction and stronger confirmation flows
-- Idempotency, auditing, and failure notifications for side effects
-- Long-term semantic memory and retrieval
-- Automated workflow tests and health checks
-- Production deployment for an always-on host
-
-## License
-
-License terms will be added before public redistribution or production release.
+Never commit `.env` files, API keys, OAuth tokens, Slack secrets, Supabase service role keys, or Cloudflare tunnel tokens. All templates in `workflow-exports/` are verified credential-free. The legacy n8n workflow on port `5678` is intentionally separate from V2.

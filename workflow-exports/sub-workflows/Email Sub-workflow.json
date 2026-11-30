@@ -2,22 +2,24 @@
   "name": "Personal Agent V2 - Email Sub-workflow",
   "nodes": [
     {
-      "parameters": {},
+      "parameters": {
+        "inputSource": "passthrough"
+      },
       "type": "n8n-nodes-base.executeWorkflowTrigger",
-      "typeVersion": 1,
+      "typeVersion": 1.1,
       "position": [
-        -760,
+        -640,
         0
       ],
-      "id": "Personal Agent V2 - Email Sub-workflow-trigger",
+      "id": "paV2SubEmail0002-trigger",
       "name": "Execute Workflow Trigger"
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{ $json.userMessage || $json.text || $json.query || JSON.stringify($json) }}",
+        "text": "={{ 'Current Date/Time (Asia/Kolkata): ' + ($json.runtime_now || $now.setZone('Asia/Kolkata').toISO()) + '\\nTimezone: ' + ($json.timezone || 'Asia/Kolkata') + '\\nRequest: ' + ($json.userMessage || $json.text || $json.query || JSON.stringify($json)) }}",
         "options": {
-          "systemMessage": "Handle Gmail requests only. Search and summarize messages accurately. Before sending, verify recipients, subject, and body and require confirmation for external side effects. Never claim an email was sent without a successful tool result.\n\nInput contract: the parent workflow should provide userMessage, sessionId, runtime_now, and timezone. Preserve these fields when returning output."
+          "systemMessage": "You are the Email Domain Agent. Handle Gmail requests only.\n- Use Get_Messages_Email with Gmail search syntax (from:, subject:, is:unread) and Get_Single_Email to read full bodies.\n- NEVER send an email unless the user has explicitly confirmed recipient, subject, and body. If not yet confirmed, create a draft with Create_Draft_Email or return the exact proposed recipient, subject, and body asking for confirmation.\n- Never invent email addresses or claim an email was sent without a verified Send_Messages_Email tool result. Return a concise, factual summary to the parent agent."
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -26,77 +28,100 @@
         -240,
         0
       ],
-      "id": "Personal Agent V2 - Email Sub-workflow-agent",
+      "id": "paV2SubEmail0002-agent",
       "name": "Domain AI Agent"
     },
     {
       "parameters": {
+        "modelName": "models/gemini-2.5-flash",
         "options": {}
       },
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1.1,
       "position": [
-        -240,
-        220
+        -360,
+        240
       ],
-      "id": "Personal Agent V2 - Email Sub-workflow-model",
+      "id": "paV2SubEmail0002-model",
       "name": "Google Gemini Chat Model"
     },
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "={{ $json.sessionId || \"domain-default\" }}",
-        "tableName": "n8n_chat_histories",
+        "sessionKey": "={ 'email-v2-' + ($json.sessionId || 'default') }",
         "contextWindowLength": 10
       },
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
-      "typeVersion": 1.2,
+      "typeVersion": 1.4,
       "position": [
-        0,
-        220
+        -120,
+        240
       ],
-      "id": "Personal Agent V2 - Email Sub-workflow-memory",
+      "id": "paV2SubEmail0002-memory",
       "name": "Postgres Chat Memory"
     },
     {
       "parameters": {
         "operation": "get",
-        "messageId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message_ID', ``, 'string') }}",
-        "simple": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Simplify', ``, 'boolean') }}",
+        "messageId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message_ID', `Exact Gmail message ID from Get_Messages_Email.`, 'string') }}",
+        "simple": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Simplify', `True to return simplified fields.`, 'boolean') }}",
         "options": {}
       },
       "type": "n8n-nodes-base.gmailTool",
       "typeVersion": 2.2,
       "position": [
-        220,
-        160
+        160,
+        140
       ],
-      "id": "Personal Agent V2 - Email Sub-workflow-Get_Single_Email",
+      "id": "email-get-single",
       "name": "Get_Single_Email",
       "webhookId": "92bb7904-4ab7-4181-a0d8-a024ed9359f9"
     },
     {
       "parameters": {
         "operation": "getAll",
-        "returnAll": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Return_All', ``, 'boolean') }}",
-        "filters": {}
+        "returnAll": false,
+        "limit": "={{ $fromAI('Limit', 'Maximum number of emails to fetch (default 10).', 'number') }}",
+        "filters": {
+          "q": "={{ $fromAI('Search_Query', 'Gmail search query (e.g. from:alice, subject:invoice, is:unread). Leave empty for most recent emails.', 'string') }}"
+        }
       },
       "type": "n8n-nodes-base.gmailTool",
       "typeVersion": 2.2,
       "position": [
-        480,
-        160
+        400,
+        140
       ],
-      "id": "Personal Agent V2 - Email Sub-workflow-Get_Messages_Email",
+      "id": "email-get-all",
       "name": "Get_Messages_Email",
       "webhookId": "fd54d760-47e8-4e58-a7f2-240c0866bb42"
     },
     {
       "parameters": {
-        "sendTo": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('To', ``, 'string') }}",
-        "subject": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Subject', ``, 'string') }}",
+        "resource": "draft",
+        "subject": "={{ $fromAI('Subject', 'Email subject line.', 'string') }}",
         "emailType": "text",
-        "message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message', ``, 'string') }}",
+        "message": "={{ $fromAI('Message', 'Email body text.', 'string') }}",
+        "options": {
+          "sendTo": "={{ $fromAI('To', 'Recipient email address.', 'string') }}"
+        }
+      },
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        340
+      ],
+      "id": "email-create-draft",
+      "name": "Create_Draft_Email",
+      "webhookId": "a7f2c910-55d1-4b3a-9c12-1b9c8f440011"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('To', `Exact recipient email address.`, 'string') }}",
+        "subject": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Subject', `Verified email subject.`, 'string') }}",
+        "emailType": "text",
+        "message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message', `Verified email body text.`, 'string') }}",
         "options": {
           "appendAttribution": false
         }
@@ -104,10 +129,10 @@
       "type": "n8n-nodes-base.gmailTool",
       "typeVersion": 2.2,
       "position": [
-        220,
-        380
+        400,
+        340
       ],
-      "id": "Personal Agent V2 - Email Sub-workflow-Send_Messages_Email",
+      "id": "email-send",
       "name": "Send_Messages_Email",
       "webhookId": "c858f630-8492-4d8f-a9fc-cbc1fdb2293b"
     }
@@ -169,6 +194,17 @@
         ]
       ]
     },
+    "Create_Draft_Email": {
+      "ai_tool": [
+        [
+          {
+            "node": "Domain AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Send_Messages_Email": {
       "ai_tool": [
         [
@@ -186,7 +222,6 @@
     "executionOrder": "v1",
     "timezone": "Asia/Kolkata"
   },
-  "versionId": "Personal Agent V2 - Email Sub-workflow-template",
   "meta": {
     "templateCredsSetupCompleted": false
   },

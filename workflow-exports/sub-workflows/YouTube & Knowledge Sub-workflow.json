@@ -1,0 +1,338 @@
+{
+  "name": "Personal Agent V2 - YouTube & Knowledge Sub-workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -820,
+        0
+      ],
+      "id": "yt-trigger",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst msg = String(input.userMessage || input.text || input.query || '');\nconst urlMatch = msg.match(/(https?:\\/\\/(?:www\\.|m\\.)?(?:youtube\\.com\\/watch\\?[^\\s>]+|youtu\\.be\\/[^\\s>]+|youtube\\.com\\/shorts\\/[^\\s>]+))/i);\n\nlet hasYoutube = false;\nlet videoUrl = '';\nlet videoId = '';\nlet videoTitle = '';\nlet videoAuthor = '';\nlet transcriptText = '';\nlet fetchNote = '';\n\nif (urlMatch) {\n  hasYoutube = true;\n  videoUrl = urlMatch[1].replace(/[>|]+$/, '');\n  const idMatch = videoUrl.match(/(?:v=|youtu\\.be\\/|shorts\\/)([A-Za-z0-9_-]{11})/);\n  videoId = idMatch ? idMatch[1] : '';\n\n  if (videoId) {\n    try {\n      const oembedRes = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`, { signal: AbortSignal.timeout(8000) });\n      if (oembedRes.ok) {\n        const oembed = await oembedRes.json();\n        videoTitle = oembed.title || '';\n        videoAuthor = oembed.author_name || '';\n      }\n    } catch (e) {}\n\n    try {\n      const pageRes = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {\n        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Accept-Language': 'en-US,en;q=0.9' },\n        signal: AbortSignal.timeout(10000),\n      });\n      if (pageRes.ok) {\n        const html = await pageRes.text();\n        const descMatch = html.match(/\"shortDescription\":\"((?:[^\"\\\\]|\\\\.)*)\"/);\n        const shortDesc = descMatch ? JSON.parse('\"' + descMatch[1] + '\"') : '';\n\n        const capMatch = html.match(/\"captionTracks\":(\\[.*?\\])/);\n        if (capMatch) {\n          const tracks = JSON.parse(capMatch[1]);\n          const track = tracks.find(t => t.languageCode === 'en') || tracks[0];\n          if (track && track.baseUrl) {\n            const capRes = await fetch(track.baseUrl, { signal: AbortSignal.timeout(10000) });\n            if (capRes.ok) {\n              const xml = await capRes.text();\n              const pieces = [...xml.matchAll(/<text[^>]*>([\\s\\S]*?)<\\/text>/g)].map(m =>\n                m[1].replace(/&#39;/g, \"'\").replace(/&quot;/g, '\"').replace(/&amp;/g, '&').replace(/<[^>]+>/g, '').trim()\n              );\n              transcriptText = pieces.join(' ').replace(/\\s+/g, ' ').slice(0, 18000);\n            }\n          }\n        }\n        if (!transcriptText && shortDesc) {\n          transcriptText = '[No captions available; video description]: ' + shortDesc.slice(0, 4000);\n          fetchNote = 'Used video metadata and description (captions unavailable).';\n        }\n      }\n    } catch (e) {\n      fetchNote = 'Transcript fetch error: ' + e.message;\n    }\n  }\n}\n\nreturn [{\n  json: {\n    userMessage: msg,\n    sessionId: input.sessionId || 'default',\n    runtime_now: input.runtime_now || $now.setZone('Asia/Kolkata').toISO(),\n    timezone: input.timezone || 'Asia/Kolkata',\n    has_youtube: hasYoutube,\n    video_url: videoUrl,\n    video_id: videoId,\n    video_title: videoTitle,\n    video_author: videoAuthor,\n    transcript_text: transcriptText,\n    fetch_note: fetchNote,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        0
+      ],
+      "id": "yt-extract-code",
+      "name": "Extract YouTube Transcript & Metadata"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Current Date/Time (Asia/Kolkata): ' + $json.runtime_now + '\\nUser Request: ' + $json.userMessage + ($json.has_youtube ? ('\\n\\n[YOUTUBE VIDEO DETECTED]\\nTitle: ' + $json.video_title + '\\nChannel: ' + $json.video_author + '\\nURL: ' + $json.video_url + '\\nTranscript/Details:\\n' + $json.transcript_text) : '') }}",
+        "options": {
+          "systemMessage": "You are Harshil's YouTube Analyst & Personal Knowledge/Memory Agent.\n- When a YouTube video is provided: produce a sharp, high-signal brief with (1) 2-sentence Executive Summary, (2) 5\u20137 Key Insights & Takeaways, and (3) Actionable Ideas for Harshil. ALWAYS save the summarized video to Supabase using `Save_Knowledge_Item` (source_type='youtube') so Harshil's clone remembers it permanently.\n- When Harshil shares an idea, note, or preference to remember: save it using `Save_Knowledge_Item` (for ideas/articles) or `Save_Clone_Memory` (for personal preferences, facts, rules, or key people).\n- When Harshil asks to recall past videos, ideas, or personal preferences: call `Search_Knowledge_Items` and/or `Get_Clone_Memory` first before answering.\n- Never fabricate video contents if transcript is missing \u2014 clearly state what metadata was available."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -240,
+        0
+      ],
+      "id": "yt-domain-agent",
+      "name": "Domain AI Agent"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -420,
+        260
+      ],
+      "id": "yt-gemini-model",
+      "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ 'yt-v2-' + ($json.sessionId || 'default') }}",
+        "contextWindowLength": 10
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.4,
+      "position": [
+        -200,
+        260
+      ],
+      "id": "yt-postgres-memory",
+      "name": "Postgres Chat Memory"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "knowledge_items",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "source_type",
+              "fieldValue": "={{ $fromAI('source_type', 'Type: youtube, idea, note, or article', 'string') }}"
+            },
+            {
+              "fieldId": "title",
+              "fieldValue": "={{ $fromAI('title', 'Concise title of the video or idea', 'string') }}"
+            },
+            {
+              "fieldId": "url",
+              "fieldValue": "={{ $fromAI('url', 'URL if applicable, else empty string', 'string') }}"
+            },
+            {
+              "fieldId": "summary",
+              "fieldValue": "={{ $fromAI('summary', 'Concise executive summary and key takeaways', 'string') }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabaseTool",
+      "typeVersion": 1,
+      "position": [
+        60,
+        260
+      ],
+      "id": "yt-save-knowledge",
+      "name": "Save_Knowledge_Item"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "knowledge_items",
+        "limit": 20
+      },
+      "type": "n8n-nodes-base.supabaseTool",
+      "typeVersion": 1,
+      "position": [
+        280,
+        260
+      ],
+      "id": "yt-search-knowledge",
+      "name": "Search_Knowledge_Items"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "clone_memory",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "category",
+              "fieldValue": "={{ $fromAI('category', 'Category: preference, fact, person, project, or rule', 'string') }}"
+            },
+            {
+              "fieldId": "content",
+              "fieldValue": "={{ $fromAI('content', 'The exact memory/preference/fact to remember about Harshil', 'string') }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabaseTool",
+      "typeVersion": 1,
+      "position": [
+        500,
+        260
+      ],
+      "id": "yt-save-memory",
+      "name": "Save_Clone_Memory"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "clone_memory",
+        "limit": 30
+      },
+      "type": "n8n-nodes-base.supabaseTool",
+      "typeVersion": 1,
+      "position": [
+        720,
+        260
+      ],
+      "id": "yt-get-memory",
+      "name": "Get_Clone_Memory"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "shared_context",
+        "limit": 10
+      },
+      "type": "n8n-nodes-base.supabaseTool",
+      "typeVersion": 1,
+      "position": [
+        940,
+        260
+      ],
+      "id": "yt-get-shared-context",
+      "name": "Get_Shared_Context"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "shared_context",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "channel",
+              "fieldValue": "personal-agent-v2"
+            },
+            {
+              "fieldId": "agent_source",
+              "fieldValue": "n8n-knowledge"
+            },
+            {
+              "fieldId": "topic",
+              "fieldValue": "={{ $fromAI('topic', 'Short topic title', 'string') }}"
+            },
+            {
+              "fieldId": "summary",
+              "fieldValue": "={{ $fromAI('summary', 'Concise summary to share across all channels and agents', 'string') }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabaseTool",
+      "typeVersion": 1,
+      "position": [
+        1160,
+        260
+      ],
+      "id": "yt-save-shared-context",
+      "name": "Save_Shared_Context"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract YouTube Transcript & Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract YouTube Transcript & Metadata": {
+      "main": [
+        [
+          {
+            "node": "Domain AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Domain AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Domain AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save_Knowledge_Item": {
+      "ai_tool": [
+        [
+          {
+            "node": "Domain AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search_Knowledge_Items": {
+      "ai_tool": [
+        [
+          {
+            "node": "Domain AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save_Clone_Memory": {
+      "ai_tool": [
+        [
+          {
+            "node": "Domain AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get_Clone_Memory": {
+      "ai_tool": [
+        [
+          {
+            "node": "Domain AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get_Shared_Context": {
+      "ai_tool": [
+        [
+          {
+            "node": "Domain AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save_Shared_Context": {
+      "ai_tool": [
+        [
+          {
+            "node": "Domain AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

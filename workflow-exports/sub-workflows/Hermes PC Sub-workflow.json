@@ -1,0 +1,254 @@
+{
+  "name": "Personal Agent V2 - Hermes PC Sub-workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -880,
+        0
+      ],
+      "id": "hermes-sub-trigger",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "shared_context",
+        "limit": 5
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        0
+      ],
+      "id": "hermes-get-shared",
+      "name": "Supabase \u2014 Load Shared Context",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const trigger = $('Execute Workflow Trigger').first().json || {};\nconst sharedRows = $input.all().map(i => i.json).filter(r => r && r.summary);\nconst recentContext = sharedRows.slice(0, 5).map(r => `[${r.agent_source}/${r.channel}] ${r.summary}`).join('\\n');\nconst userMsg = String(trigger.userMessage || trigger.text || trigger.query || '').trim();\n\nconst fullPrompt = recentContext\n  ? `Shared Recent Context from Harshil's Personal AI OS:\\n${recentContext}\\n\\nCurrent Local-PC Task from Harshil:\\n${userMsg}`\n  : userMsg;\n\nreturn [{\n  json: {\n    userMessage: userMsg,\n    fullPrompt: fullPrompt,\n    sessionId: trigger.sessionId || 'hermes-pc',\n    runtime_now: trigger.runtime_now || $now.setZone('Asia/Kolkata').toISO(),\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        0
+      ],
+      "id": "hermes-build-prompt",
+      "name": "Build Shared-Context Prompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8787/run",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ prompt: $json.fullPrompt, session_id: $json.sessionId }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -140,
+        0
+      ],
+      "id": "hermes-http-run",
+      "name": "Run on Local Hermes / OpenClaw PC Bridge",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Build Shared-Context Prompt').first().json;\nconst res = $input.first().json || {};\nconst output = res.output || res.error || 'Hermes PC bridge did not return output.';\nconst engine = res.engine || 'hermes-pc';\nreturn [{\n  json: {\n    output: output,\n    engine: engine,\n    topic: req.userMessage.slice(0, 120),\n    summary: `PC Task (${engine}): ${req.userMessage.slice(0, 120)} -> ${String(output).slice(0, 350)}`,\n    status: res.ok ? 'success' : 'error',\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        0
+      ],
+      "id": "hermes-format-out",
+      "name": "Format PC Result & Summary"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "shared_context",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "channel",
+              "fieldValue": "hermes-pc"
+            },
+            {
+              "fieldId": "agent_source",
+              "fieldValue": "={{ $json.engine }}"
+            },
+            {
+              "fieldId": "topic",
+              "fieldValue": "={{ $json.topic }}"
+            },
+            {
+              "fieldId": "summary",
+              "fieldValue": "={{ $json.summary }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        380,
+        0
+      ],
+      "id": "hermes-save-shared",
+      "name": "Supabase \u2014 Save to Shared Context",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "action_audit_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "workflow_name",
+              "fieldValue": "Personal Agent V2 - Hermes PC Sub-workflow"
+            },
+            {
+              "fieldId": "action_type",
+              "fieldValue": "local_pc_execution"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $('Format PC Result & Summary').first().json.status }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ $('Format PC Result & Summary').first().json.summary }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        620,
+        0
+      ],
+      "id": "hermes-audit-log",
+      "name": "Supabase \u2014 Audit Log",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { output: $('Format PC Result & Summary').first().json.output } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        0
+      ],
+      "id": "hermes-return",
+      "name": "Return Verified Output"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Supabase \u2014 Load Shared Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase \u2014 Load Shared Context": {
+      "main": [
+        [
+          {
+            "node": "Build Shared-Context Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Shared-Context Prompt": {
+      "main": [
+        [
+          {
+            "node": "Run on Local Hermes / OpenClaw PC Bridge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run on Local Hermes / OpenClaw PC Bridge": {
+      "main": [
+        [
+          {
+            "node": "Format PC Result & Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format PC Result & Summary": {
+      "main": [
+        [
+          {
+            "node": "Supabase \u2014 Save to Shared Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase \u2014 Save to Shared Context": {
+      "main": [
+        [
+          {
+            "node": "Supabase \u2014 Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase \u2014 Audit Log": {
+      "main": [
+        [
+          {
+            "node": "Return Verified Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

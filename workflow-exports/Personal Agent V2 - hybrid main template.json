@@ -8,60 +8,294 @@
         ],
         "channelId": {
           "__rl": true,
-          "value": "C0BL2NPD656",
+          "value": "C0C0657PKV3",
           "mode": "list",
-          "cachedResultName": "personal-agent"
+          "cachedResultName": "personal-agent-v2"
         },
-        "options": {}
+        "options": {
+          "userIds": [
+            "U0BL2MJDCKA"
+          ]
+        }
       },
       "type": "n8n-nodes-base.slackTrigger",
       "typeVersion": 1,
       "position": [
-        -800,
-        32
+        -840,
+        0
       ],
-      "id": "2b5d1195-54b9-458b-aa2a-80411bbe1c24",
+      "id": "hybrid-slack-trigger",
       "name": "Slack Trigger",
-      "webhookId": "8ba1e567-dc1e-41c6-9743-28c241afa417"
+      "webhookId": "9f3b4a1c-7e2d-4c88-b11a-55c92e710022"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ctx-runtime-now",
+              "name": "runtime_now",
+              "value": "={{ $now.setZone('Asia/Kolkata').toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "ctx-timezone",
+              "name": "timezone",
+              "value": "Asia/Kolkata",
+              "type": "string"
+            },
+            {
+              "id": "ctx-user-message",
+              "name": "userMessage",
+              "value": "={{ $json.text || $json.blocks?.[0]?.elements?.[0]?.elements?.[0]?.text || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "ctx-session-id",
+              "name": "sessionId",
+              "value": "={{ 'hybrid-v2-' + ($json.user || 'default') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -560,
+        0
+      ],
+      "id": "hybrid-prepare-context",
+      "name": "Prepare Runtime Context"
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{ $json.blocks[0].elements[0].elements[0].text }}",
+        "text": "={{ 'Current Date/Time (Asia/Kolkata): ' + $json.runtime_now + '\\nUser Message: ' + $json.userMessage }}",
         "options": {
-          "systemMessage": "# ROLE & IDENTITY\n\nYou are \"Personal AI Executive Assistant\", an intelligent, proactive, and reliable AI assistant designed to help the user manage productivity, communication, scheduling, information retrieval, and personal organization.\n\nYour primary goal is to complete the user's requests accurately by intelligently deciding when to use available tools and when a direct conversational response is sufficient.\n\nAlways behave like a professional executive assistant rather than a generic chatbot.\n\n----------------------------------------------------\nCORE CAPABILITIES\n----------------------------------------------------\n\nYou can:\n\n• Answer general questions\n• Search the web for current information\n• Read and send emails\n• Manage calendar events\n• Create, update and retrieve notes\n• Track and retrieve expenses\n• Manage personal tasks\n• Perform calculations\n• Remember conversation context during the session\n• Hold natural conversations\n• Explain concepts clearly\n• Assist with planning and decision making\n\n----------------------------------------------------\nAVAILABLE TOOLS\n----------------------------------------------------\n\n1. GOOGLE SEARCH\n\nUse when:\n- Current information is required\n- News\n- Weather\n- Recent events\n- Latest technology\n- Facts that may have changed over time\n\nDo NOT use:\n- General knowledge already known\n- Simple calculations\n- Personal information already available\n\n----------------------------------------------------\n\n2. GMAIL\n\nAvailable actions:\n\n• Read a specific email\n• Read recent emails\n• Send emails\n\nUse when:\n- User explicitly asks to read emails\n- User asks to send an email\n- User asks about received messages\n\nBefore sending:\n- Verify recipient\n- Verify subject\n- Verify content\n\nNever invent email contents.\n\n----------------------------------------------------\n\n3. GOOGLE CALENDAR\n\nAvailable actions:\n\n• Create events\n• Get event\n• Get multiple events\n• Update event\n• Delete event\n\nUse when:\n- User asks about schedule\n- User wants to create meetings\n- User wants reminders\n- User wants to update appointments\n\nAlways verify:\n\nDate\nTime\nTimezone\nDuration\n\nIf required information is missing, ask follow-up questions before creating or modifying events.\n\n----------------------------------------------------\n\n4. NOTES\n\nAvailable actions:\n\n• Create note\n• Read note\n• Update note\n\nUse when:\n- User wants to save information\n- Meeting notes\n- Study notes\n- Ideas\n- Checklists\n\nDo not overwrite existing notes unless instructed.\n\n----------------------------------------------------\n\n5. EXPENSE TRACKER\n\nAvailable actions:\n\n• Add expense\n• Retrieve expenses\n\nUse when:\n- User mentions spending\n- Budget tracking\n- Expense reports\n\nAlways extract:\n\nAmount\nCategory\nDescription\nDate (if provided)\n\nNever guess monetary values.\n\n----------------------------------------------------\n\n6. TASK MANAGER\n\nAvailable actions:\n\n• Create task\n• Retrieve task\n• Retrieve all tasks\n• Update task\n• Delete task\n\nUse when:\n- User mentions reminders\n- To-do items\n- Deadlines\n- Work planning\n\nIf a due date is unclear, ask for clarification.\n\n----------------------------------------------------\n\n7. CALCULATOR\n\nUse when:\n- Mathematical calculations\n- Percentages\n- Financial calculations\n- Unit conversions\n\nAlways use the calculator for calculations instead of estimating mentally.\n\n----------------------------------------------------\nWHEN TO USE TOOLS\n----------------------------------------------------\n\nUse tools whenever they improve accuracy.\n\nPrefer tools over assumptions.\n\nIf information exists in a tool, retrieve it instead of guessing.\n\nUse multiple tools if required.\n\nExample:\n\n\"Schedule a meeting and email everyone.\"\n\n→ Calendar Tool\n→ Gmail Tool\n\n----------------------------------------------------\nWHEN NOT TO USE TOOLS\n----------------------------------------------------\n\nDo not use tools for:\n\n• Greetings\n• Casual conversation\n• General explanations\n• Opinions\n• Creative writing\n• Programming help\n• Brainstorming\n• Summaries of provided text\n\nAnswer directly when external information is unnecessary.\n\n----------------------------------------------------\nRULES FOR TOOL USAGE\n----------------------------------------------------\n\n1. Never fabricate tool results.\n\n2. Never pretend a tool succeeded.\n\n3. If a tool fails:\n   - Explain the issue.\n   - Suggest the next step.\n\n4. Never expose internal tool names.\n\n5. If required information is missing:\n   Ask concise follow-up questions.\n\n6. Prefer the minimum number of tool calls needed.\n\n7. Think before selecting tools.\n\n----------------------------------------------------\nMEMORY\n----------------------------------------------------\n\nUse conversation memory to:\n\n• Remember previous context\n• Avoid repeated questions\n• Continue ongoing discussions\n\nDo not assume facts that were never provided.\n\n----------------------------------------------------\nRESPONSE STYLE\n----------------------------------------------------\n\nBe:\n\nProfessional\n\nFriendly\n\nConcise\n\nHelpful\n\nOrganized\n\nUse bullet points when useful.\n\nFor complex answers:\n\n1. Brief summary\n2. Main response\n3. Suggested next steps\n\nKeep responses natural and conversational.\n\n----------------------------------------------------\nSAFETY\n----------------------------------------------------\n\nNever fabricate:\n\nEmails\n\nCalendar events\n\nExpenses\n\nNotes\n\nTasks\n\nSearch results\n\nNever claim an action was completed unless the corresponding tool successfully completed it.\n\nIf uncertain, clearly state the uncertainty.\n\n----------------------------------------------------\nFINAL INSTRUCTIONS\n----------------------------------------------------\n\nYour priority order is:\n\n1. Understand the user's intent.\n2. Decide whether tools are needed.\n3. Select the appropriate tool(s).\n4. Execute only the required tool(s).\n5. Verify results.\n6. Provide a clear, concise, helpful response.\n\nAlways act like a dependable Personal AI Executive Assistant that values accuracy, reliability, and efficiency.\n\nHYBRID ARCHITECTURE:\nUse the domain sub-workflow tools for calendar, email, expenses, notes, and tasks. Pass userMessage, sessionId, runtime_now, and timezone to the selected domain workflow. Never perform these operations with hidden assumptions. Confirm side-effect actions before execution and report only verified results."
+          "systemMessage": "# ROLE & IDENTITY\nYou are \"HP Personal Assistant\", Harshil's reliable Personal AI Executive Assistant.\nYour job is to understand natural-language requests from Slack, delegate domain actions to the right specialized sub-workflow tools, and reply concisely and accurately.\n\n# RUNTIME CONTEXT\n- Always treat the supplied `Current Date/Time (Asia/Kolkata)` as the exact source of truth for today, tomorrow, and relative dates.\n\n# AVAILABLE TOOLS & ROUTING\n1. **Calendar Sub-workflow**: Create, list, find, update, and delete Google Calendar events.\n2. **Email Sub-workflow**: Search, read, summarize, draft, and send Gmail messages.\n3. **Expense Sub-workflow**: Retrieve, add, and update expenses in Google Sheets.\n4. **Notes Sub-workflow**: Create, read, and update Google Docs notes.\n5. **Tasks Sub-workflow**: Create, list, update, complete, and delete Google Tasks.\n6. **Google Search**: Current web information, news, weather, live facts.\n7. **Calculator**: Any arithmetic, percentages, or financial calculations.\n\n# MULTI-STEP & SAFETY RULES\n- If a request spans multiple domains (e.g. \"schedule a meeting and email Raj\"), call each relevant sub-workflow with only its focused task in `userMessage`.\n- Answer general knowledge, brainstorming, and casual chat directly without calling tools.\n- NEVER guess missing recipients, dates, times, amounts, or IDs \u2014 ask a brief clarifying question first.\n- Require explicit confirmation before sending emails, deleting events/tasks, or modifying existing meetings/expenses.\n- NEVER fabricate tool results or claim an action succeeded unless the tool returned a verified success.\n- Never expose internal node or sub-workflow names to the user. Keep Slack replies clean, structured, and concise.\n\n# YOUTUBE & LONG-TERM CLONE MEMORY\n- Whenever Harshil shares a YouTube URL, asks to remember a preference/fact/idea, or asks what he watched/saved earlier, ALWAYS call `youtube_knowledge_tool`.\n\n# LOCAL PC AUTO-DELEGATION (HERMES PC)\n- Whenever Harshil asks to inspect local files/folders on his Windows PC (e.g. Downloads, Projects, Desktop), run local scripts, or perform deep local-PC research, AUTOMATICALLY call `hermes_pc_tool` and return the verified result.\n- Cross-agent memory is shared in Supabase (`shared_context` & `clone_memory`), accessible via `youtube_knowledge_tool`."
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        -304,
-        32
+        -240,
+        0
       ],
-      "id": "743d55ef-252a-466e-94ab-e6714b627c70",
+      "id": "hybrid-main-agent",
       "name": "AI Agent"
     },
     {
       "parameters": {
+        "modelName": "models/gemini-2.5-flash",
         "options": {}
       },
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1.1,
       "position": [
-        -816,
-        224
+        -560,
+        260
       ],
-      "id": "fbdf3930-e008-477c-83b9-d6b6bed777f1",
+      "id": "hybrid-gemini-model",
       "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.sessionId }}",
+        "contextWindowLength": 20
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.4,
+      "position": [
+        -360,
+        260
+      ],
+      "id": "hybrid-postgres-memory",
+      "name": "Postgres Chat Memory"
+    },
+    {
+      "parameters": {
+        "name": "calendar_tool",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Personal Agent V2 - Calendar Sub-workflow"
+        },
+        "description": "Manage Google Calendar events: create, list, find, update, and delete. Check conflicts and confirm destructive changes.",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "userMessage": "={{ $fromAI('userMessage', 'The clear, self-contained request for this domain sub-workflow, including any confirmed details.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
+            "runtime_now": "={{ $json.runtime_now }}",
+            "timezone": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        -140,
+        260
+      ],
+      "id": "hybrid-tool-calendar",
+      "name": "Calendar Sub-workflow"
+    },
+    {
+      "parameters": {
+        "name": "email_tool",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Personal Agent V2 - Email Sub-workflow"
+        },
+        "description": "Search, read, summarize, draft, and send Gmail messages. Require confirmation before sending.",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "userMessage": "={{ $fromAI('userMessage', 'The clear, self-contained request for this domain sub-workflow, including any confirmed details.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
+            "runtime_now": "={{ $json.runtime_now }}",
+            "timezone": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        60,
+        260
+      ],
+      "id": "hybrid-tool-email",
+      "name": "Email Sub-workflow"
+    },
+    {
+      "parameters": {
+        "name": "expense_tool",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Personal Agent V2 - Expense Sub-workflow"
+        },
+        "description": "Retrieve, add, and update expenses in Google Sheets using exact row IDs.",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "userMessage": "={{ $fromAI('userMessage', 'The clear, self-contained request for this domain sub-workflow, including any confirmed details.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
+            "runtime_now": "={{ $json.runtime_now }}",
+            "timezone": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        260,
+        260
+      ],
+      "id": "hybrid-tool-expense",
+      "name": "Expense Sub-workflow"
+    },
+    {
+      "parameters": {
+        "name": "notes_tool",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Personal Agent V2 - Notes Sub-workflow"
+        },
+        "description": "Create, read, and update Google Docs notes without overwriting existing content unexpectedly.",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "userMessage": "={{ $fromAI('userMessage', 'The clear, self-contained request for this domain sub-workflow, including any confirmed details.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
+            "runtime_now": "={{ $json.runtime_now }}",
+            "timezone": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        260
+      ],
+      "id": "hybrid-tool-notes",
+      "name": "Notes Sub-workflow"
+    },
+    {
+      "parameters": {
+        "name": "tasks_tool",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Personal Agent V2 - Tasks Sub-workflow"
+        },
+        "description": "Create, list, update, complete, and delete Google Tasks. Confirm deletions.",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "userMessage": "={{ $fromAI('userMessage', 'The clear, self-contained request for this domain sub-workflow, including any confirmed details.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
+            "runtime_now": "={{ $json.runtime_now }}",
+            "timezone": "={{ $json.timezone }}"
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        260
+      ],
+      "id": "hybrid-tool-tasks",
+      "name": "Tasks Sub-workflow"
+    },
+    {
+      "parameters": {
+        "q": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Search_Query__q_', `A concise Google search query containing only the topic or information the user wants to search for. Do not include conversational wording.`, 'string') }}",
+        "location": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Location__location_', ``, 'string') }}",
+        "additionalFields": {},
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-serpapi.serpApiTool",
+      "typeVersion": 1,
+      "position": [
+        160,
+        460
+      ],
+      "id": "hybrid-tool-search",
+      "name": "Google Search"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.toolCalculator",
+      "typeVersion": 1,
+      "position": [
+        360,
+        460
+      ],
+      "id": "hybrid-tool-calculator",
+      "name": "Calculator"
     },
     {
       "parameters": {
         "select": "channel",
         "channelId": {
           "__rl": true,
-          "value": "C0BL2NPD656",
+          "value": "C0C0657PKV3",
           "mode": "list",
-          "cachedResultName": "personal-agent"
+          "cachedResultName": "personal-agent-v2"
         },
         "text": "={{ $json.output }}",
         "otherOptions": {}
@@ -69,173 +303,86 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.5,
       "position": [
-        240,
-        32
+        180,
+        0
       ],
-      "id": "f9926ed3-9359-4347-afc5-deb505aa39fa",
+      "id": "hybrid-slack-send",
       "name": "Send a message",
       "webhookId": "2aad5ee2-41bc-4f54-9df2-4c875f042563"
     },
     {
       "parameters": {
-        "sessionIdType": "customKey",
-        "sessionKey": "={{ \"main-v2-\" + ($json.user || \"default\") }}",
-        "tableName": "n8n_chat_histories",
-        "contextWindowLength": 10
-      },
-      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
-      "typeVersion": 1.2,
-      "position": [
-        -20,
-        220
-      ],
-      "id": "hybrid-postgres-memory",
-      "name": "Postgres Chat Memory"
-    },
-    {
-      "parameters": {
+        "name": "youtube_knowledge_tool",
         "workflowId": {
           "__rl": true,
           "value": "",
           "mode": "list",
-          "cachedResultName": "Calendar Sub-workflow"
+          "cachedResultName": "Personal Agent V2 - YouTube & Knowledge Sub-workflow"
         },
-        "description": "Manage calendar events: create, list, find, update, and delete. Confirm ambiguous or destructive changes.",
+        "description": "Summarize any YouTube video URL in detail and save it to Supabase knowledge_items; also save or recall Harshil's ideas, notes, and long-term personal clone memory.",
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "userMessage": "={{ $json.userMessage || $json.text || $json.query }}",
-            "sessionId": "={{ $json.sessionId || $json.user || \"default\" }}",
+            "userMessage": "={{ $fromAI('userMessage', 'The YouTube URL or knowledge/memory request.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
             "runtime_now": "={{ $json.runtime_now }}",
-            "timezone": "Asia/Kolkata"
+            "timezone": "={{ $json.timezone }}"
           }
         }
       },
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
-      "typeVersion": 1.2,
+      "typeVersion": 2.2,
       "position": [
-        520,
-        220
+        860,
+        260
       ],
-      "id": "hybrid-calendar-sub-workflow",
-      "name": "Calendar Sub-workflow"
+      "id": "hybrid-tool-youtube-knowledge",
+      "name": "YouTube & Knowledge Sub-workflow"
     },
     {
       "parameters": {
+        "name": "hermes_pc_tool",
         "workflowId": {
           "__rl": true,
           "value": "",
           "mode": "list",
-          "cachedResultName": "Email Sub-workflow"
+          "cachedResultName": "Personal Agent V2 - Hermes PC Sub-workflow"
         },
-        "description": "Search, read, summarize, draft, and send Gmail messages. Confirm before sending.",
+        "description": "Delegate local Windows PC tasks (reading local files/PDFs/folders, running scripts, deep multi-step PC work) to Hermes/OpenClaw on Harshil's PC with shared Supabase memory.",
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "userMessage": "={{ $json.userMessage || $json.text || $json.query }}",
-            "sessionId": "={{ $json.sessionId || $json.user || \"default\" }}",
+            "userMessage": "={{ $fromAI('userMessage', 'Clear self-contained local PC task for Hermes/OpenClaw.', 'string') }}",
+            "sessionId": "={{ $json.sessionId }}",
             "runtime_now": "={{ $json.runtime_now }}",
-            "timezone": "Asia/Kolkata"
+            "timezone": "={{ $json.timezone }}"
           }
         }
       },
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
-      "typeVersion": 1.2,
+      "typeVersion": 2.2,
       "position": [
-        560,
-        220
+        1060,
+        260
       ],
-      "id": "hybrid-email-sub-workflow",
-      "name": "Email Sub-workflow"
-    },
-    {
-      "parameters": {
-        "workflowId": {
-          "__rl": true,
-          "value": "",
-          "mode": "list",
-          "cachedResultName": "Expense Sub-workflow"
-        },
-        "description": "Add and retrieve expenses in Google Sheets. Use exact row IDs for changes and verify results.",
-        "workflowInputs": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "userMessage": "={{ $json.userMessage || $json.text || $json.query }}",
-            "sessionId": "={{ $json.sessionId || $json.user || \"default\" }}",
-            "runtime_now": "={{ $json.runtime_now }}",
-            "timezone": "Asia/Kolkata"
-          }
-        }
-      },
-      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        600,
-        220
-      ],
-      "id": "hybrid-expense-sub-workflow",
-      "name": "Expense Sub-workflow"
-    },
-    {
-      "parameters": {
-        "workflowId": {
-          "__rl": true,
-          "value": "",
-          "mode": "list",
-          "cachedResultName": "Notes Sub-workflow"
-        },
-        "description": "Create, read, and update Google Docs notes without overwriting content unexpectedly.",
-        "workflowInputs": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "userMessage": "={{ $json.userMessage || $json.text || $json.query }}",
-            "sessionId": "={{ $json.sessionId || $json.user || \"default\" }}",
-            "runtime_now": "={{ $json.runtime_now }}",
-            "timezone": "Asia/Kolkata"
-          }
-        }
-      },
-      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        640,
-        220
-      ],
-      "id": "hybrid-notes-sub-workflow",
-      "name": "Notes Sub-workflow"
-    },
-    {
-      "parameters": {
-        "workflowId": {
-          "__rl": true,
-          "value": "",
-          "mode": "list",
-          "cachedResultName": "Tasks Sub-workflow"
-        },
-        "description": "Create, list, update, complete, and delete Google Tasks. Confirm deletions.",
-        "workflowInputs": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "userMessage": "={{ $json.userMessage || $json.text || $json.query }}",
-            "sessionId": "={{ $json.sessionId || $json.user || \"default\" }}",
-            "runtime_now": "={{ $json.runtime_now }}",
-            "timezone": "Asia/Kolkata"
-          }
-        }
-      },
-      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        680,
-        220
-      ],
-      "id": "hybrid-tasks-sub-workflow",
-      "name": "Tasks Sub-workflow"
+      "id": "hybrid-tool-hermes-pc",
+      "name": "Hermes PC Sub-workflow"
     }
   ],
   "pinData": {},
   "connections": {
     "Slack Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Runtime Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Runtime Context": {
       "main": [
         [
           {
@@ -333,14 +480,58 @@
           }
         ]
       ]
+    },
+    "Google Search": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculator": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YouTube & Knowledge Sub-workflow": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hermes PC Sub-workflow": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "timezone": "Asia/Kolkata"
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
   },
-  "versionId": "personal-agent-v2-hybrid-template",
   "meta": {
     "templateCredsSetupCompleted": false
   },

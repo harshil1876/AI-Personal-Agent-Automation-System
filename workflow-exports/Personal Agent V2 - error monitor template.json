@@ -1,0 +1,106 @@
+{
+  "name": "Personal Agent V2 - Error & OAuth Monitor",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        0
+      ],
+      "id": "err-trigger",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "action_audit_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "workflow_name",
+              "fieldValue": "={{ $json.workflow?.name || 'Unknown Workflow' }}"
+            },
+            {
+              "fieldId": "action_type",
+              "fieldValue": "workflow_error"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "error"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ 'Node: ' + ($json.execution?.lastNodeExecuted || 'unknown') + ' | Error: ' + ($json.execution?.error?.message || 'Unknown error') }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        -140,
+        0
+      ],
+      "id": "err-log-supabase",
+      "name": "Supabase \u2014 Log Error to Audit Table",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0C0657PKV3",
+          "mode": "list",
+          "cachedResultName": "personal-agent-v2"
+        },
+        "text": "={{ '\u26a0\ufe0f *Personal AI OS Alert*\\n*Workflow:* ' + ($('Error Trigger').first().json.workflow?.name || 'Unknown') + '\\n*Failed Node:* ' + ($('Error Trigger').first().json.execution?.lastNodeExecuted || 'Unknown') + '\\n*Reason:* ' + ($('Error Trigger').first().json.execution?.error?.message || 'Unknown error') }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        140,
+        0
+      ],
+      "id": "err-alert-slack",
+      "name": "Slack \u2014 Send Error Alert"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Supabase \u2014 Log Error to Audit Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase \u2014 Log Error to Audit Table": {
+      "main": [
+        [
+          {
+            "node": "Slack \u2014 Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

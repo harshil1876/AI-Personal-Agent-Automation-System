@@ -2,22 +2,24 @@
   "name": "Personal Agent V2 - Expense Sub-workflow",
   "nodes": [
     {
-      "parameters": {},
+      "parameters": {
+        "inputSource": "passthrough"
+      },
       "type": "n8n-nodes-base.executeWorkflowTrigger",
-      "typeVersion": 1,
+      "typeVersion": 1.1,
       "position": [
-        -760,
+        -640,
         0
       ],
-      "id": "Personal Agent V2 - Expense Sub-workflow-trigger",
+      "id": "paV2SubExpense03-trigger",
       "name": "Execute Workflow Trigger"
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{ $json.userMessage || $json.text || $json.query || JSON.stringify($json) }}",
+        "text": "={{ 'Current Date/Time (Asia/Kolkata): ' + ($json.runtime_now || $now.setZone('Asia/Kolkata').toISO()) + '\\nTimezone: ' + ($json.timezone || 'Asia/Kolkata') + '\\nRequest: ' + ($json.userMessage || $json.text || $json.query || JSON.stringify($json)) }}",
         "options": {
-          "systemMessage": "Handle expense tracking only. Extract amount, category, date, and remark without guessing. Retrieve the matching row before updates. Use exact row IDs for changes and ask for clarification when multiple rows match. Never claim success without a successful Sheets result.\n\nInput contract: the parent workflow should provide userMessage, sessionId, runtime_now, and timezone. Preserve these fields when returning output."
+          "systemMessage": "You are the Expense Domain Agent. Handle Google Sheets expense tracking only.\n- Extract amount (numeric only), category, date (using Current Date/Time in Asia/Kolkata if 'today'/'yesterday'), and remark without guessing.\n- Before updating any expense, ALWAYS call Get_Expense first to find the exact row ID. Never invent an ID or use a row number.\n- If multiple rows match an update request, ask for clarification.\n- Never claim success without a verified Google Sheets tool result. Return a concise, factual summary to the parent agent."
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -26,36 +28,36 @@
         -240,
         0
       ],
-      "id": "Personal Agent V2 - Expense Sub-workflow-agent",
+      "id": "paV2SubExpense03-agent",
       "name": "Domain AI Agent"
     },
     {
       "parameters": {
+        "modelName": "models/gemini-2.5-flash",
         "options": {}
       },
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1.1,
       "position": [
-        -240,
-        220
+        -360,
+        240
       ],
-      "id": "Personal Agent V2 - Expense Sub-workflow-model",
+      "id": "paV2SubExpense03-model",
       "name": "Google Gemini Chat Model"
     },
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "={{ $json.sessionId || \"domain-default\" }}",
-        "tableName": "n8n_chat_histories",
+        "sessionKey": "={ 'expense-v2-' + ($json.sessionId || 'default') }",
         "contextWindowLength": 10
       },
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
-      "typeVersion": 1.2,
+      "typeVersion": 1.4,
       "position": [
-        0,
-        220
+        -120,
+        240
       ],
-      "id": "Personal Agent V2 - Expense Sub-workflow-memory",
+      "id": "paV2SubExpense03-memory",
       "name": "Postgres Chat Memory"
     },
     {
@@ -79,10 +81,10 @@
       "type": "n8n-nodes-base.googleSheetsTool",
       "typeVersion": 4.7,
       "position": [
-        220,
-        160
+        160,
+        140
       ],
-      "id": "Personal Agent V2 - Expense Sub-workflow-Get_Expense",
+      "id": "expense-get",
       "name": "Get_Expense"
     },
     {
@@ -105,11 +107,11 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "ID": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('ID', ``, 'string') }}",
-            "Date": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Date', ``, 'string') }}",
-            "Expense_Category": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Expense_Category', ``, 'string') }}",
-            "Expense": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Expense', ``, 'string') }}",
-            "Remark": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Remark', ``, 'string') }}"
+            "ID": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('ID', `Unique expense ID (e.g. EXP-YYYYMMDD-HHMM).`, 'string') }}",
+            "Date": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Date', `Expense date in YYYY-MM-DD format using Asia/Kolkata timezone.`, 'string') }}",
+            "Expense_Category": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Expense_Category', `Short category name (e.g. Food, Transport, Bills, Shopping).`, 'string') }}",
+            "Expense": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Expense', `Numeric amount only, no currency symbols.`, 'string') }}",
+            "Remark": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Remark', `Short description or merchant note.`, 'string') }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -120,7 +122,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "Date",
@@ -129,7 +132,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "Expense_Category",
@@ -138,7 +142,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "Expense",
@@ -147,7 +152,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "Remark",
@@ -156,7 +162,8 @@
               "defaultMatch": false,
               "display": true,
               "type": "string",
-              "canBeUsedToMatch": true
+              "canBeUsedToMatch": true,
+              "removed": false
             }
           ],
           "attemptToConvertTypes": false,
@@ -167,11 +174,117 @@
       "type": "n8n-nodes-base.googleSheetsTool",
       "typeVersion": 4.7,
       "position": [
-        480,
-        160
+        400,
+        140
       ],
-      "id": "Personal Agent V2 - Expense Sub-workflow-Add_Expenses",
+      "id": "expense-add",
       "name": "Add_Expenses"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1PeF-WhPedsv5KH_5vXKLYL-JhgG0lxZbcHJ75u2-8Ac",
+          "mode": "list",
+          "cachedResultName": "Finance_Tracking_Sheet",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PeF-WhPedsv5KH_5vXKLYL-JhgG0lxZbcHJ75u2-8Ac/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PeF-WhPedsv5KH_5vXKLYL-JhgG0lxZbcHJ75u2-8Ac/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ID": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('ID__using_to_match_', `The exact ID returned by Get_Expense for the row to update. Never invent an ID.`, 'string') }}",
+            "Date": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Date', `Keep the original expense date unless the user explicitly changes it.`, 'string') }}",
+            "Expense_Category": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Expense_Category', `Keep the existing category unless the user explicitly changes it.`, 'string') }}",
+            "Expense": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Expense', `The updated numeric expense amount only. Do not include currency symbols.`, 'string') }}",
+            "Remark": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Remark', `Keep the existing remark unless the user explicitly changes it.`, 'string') }}"
+          },
+          "matchingColumns": [
+            "ID"
+          ],
+          "schema": [
+            {
+              "id": "ID",
+              "displayName": "ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Expense_Category",
+              "displayName": "Expense_Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Expense",
+              "displayName": "Expense",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Remark",
+              "displayName": "Remark",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        280,
+        340
+      ],
+      "id": "expense-update",
+      "name": "Update_Expense"
     }
   ],
   "pinData": {},
@@ -230,6 +343,17 @@
           }
         ]
       ]
+    },
+    "Update_Expense": {
+      "ai_tool": [
+        [
+          {
+            "node": "Domain AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -237,7 +361,6 @@
     "executionOrder": "v1",
     "timezone": "Asia/Kolkata"
   },
-  "versionId": "Personal Agent V2 - Expense Sub-workflow-template",
   "meta": {
     "templateCredsSetupCompleted": false
   },

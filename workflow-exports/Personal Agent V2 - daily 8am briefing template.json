@@ -1,0 +1,397 @@
+{
+  "name": "Personal Agent V2 - Daily 8AM Intelligence & Email Briefing",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1120,
+        -100
+      ],
+      "id": "daily-schedule-trigger",
+      "name": "Every 30 Mins \u2014 8AM Catch-Up Trigger"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "run-daily-briefing",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1120,
+        120
+      ],
+      "id": "daily-webhook-trigger",
+      "name": "Webhook \u2014 Manual / On-Demand Briefing",
+      "webhookId": "d8a1c3f0-9b24-4a51-b9e1-77a012340001"
+    },
+    {
+      "parameters": {
+        "jsCode": "const nowIST = $now.setZone('Asia/Kolkata');\nconst todayDate = nowIST.toFormat('yyyy-MM-dd');\nconst currentHour = Number(nowIST.toFormat('H'));\nconst input = $input.first().json || {};\nconst force = Boolean(input.body?.force || input.force || false);\n\nreturn [{\n  json: {\n    today_date: todayDate,\n    current_hour: currentHour,\n    runtime_now: nowIST.toISO(),\n    force: force,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -860,
+        0
+      ],
+      "id": "daily-compute-ist",
+      "name": "Compute IST Date & Hour"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "daily_briefings",
+        "limit": 10
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        0
+      ],
+      "id": "daily-check-supabase",
+      "name": "Supabase \u2014 Check If Sent Today",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $('Compute IST Date & Hour').first().json;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.briefing_date);\nconst alreadySent = rows.some(r => String(r.briefing_date).startsWith(meta.today_date));\nconst shouldSend = meta.force || (!alreadySent && meta.current_hour >= 8);\n\nreturn [{\n  json: {\n    ...meta,\n    already_sent: alreadySent,\n    should_send: shouldSend,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -380,
+        0
+      ],
+      "id": "daily-evaluate-gate",
+      "name": "Evaluate Catch-Up Gate"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-should-send",
+              "leftValue": "={{ $json.should_send }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -140,
+        0
+      ],
+      "id": "daily-if-send",
+      "name": "Should Send Briefing Today?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $('Evaluate Catch-Up Gate').first().json;\n\nasync function fetchRssTitles(url, label, limit = 5) {\n  try {\n    const res = await fetch(url, {\n      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PersonalAIOS/2.0)' },\n      signal: AbortSignal.timeout(9000),\n    });\n    if (!res.ok) return [];\n    const xml = await res.text();\n    const items = [];\n    const regex = /<(?:item|entry)[\\s\\S]*?<title[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/title>[\\s\\S]*?<\\/(?:item|entry)>/gi;\n    let m;\n    while ((m = regex.exec(xml)) !== null && items.length < limit) {\n      const title = m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\").replace(/<[^>]+>/g, '').trim();\n      if (title && !title.toLowerCase().startsWith('google news')) {\n        items.push(`[${label}] ${title}`);\n      }\n    }\n    return items;\n  } catch (e) {\n    return [];\n  }\n}\n\nasync function fetchHN(limit = 6) {\n  try {\n    const res = await fetch('https://hacker-news.firebaseio.com/v0/topstories.json', { signal: AbortSignal.timeout(8000) });\n    if (!res.ok) return [];\n    const ids = (await res.json()).slice(0, 12);\n    const stories = await Promise.all(ids.map(async id => {\n      try {\n        const s = await fetch(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { signal: AbortSignal.timeout(6000) });\n        return s.ok ? await s.json() : null;\n      } catch { return null; }\n    }));\n    return stories.filter(s => s && s.title).slice(0, limit).map(s => `[HackerNews] ${s.title}`);\n  } catch (e) {\n    return [];\n  }\n}\n\nconst [\n  bizIndia,\n  bizWorld,\n  geoWorld,\n  aiWeb,\n  redditLlama,\n  redditArt,\n  ytFireship,\n  yt2Min,\n  mediumAi,\n  hnStories,\n] = await Promise.all([\n  fetchRssTitles('https://news.google.com/rss/search?q=India+business+economy+when:1d&hl=en-IN&gl=IN&ceid=IN:en', 'Web/India-Biz', 5),\n  fetchRssTitles('https://news.google.com/rss/search?q=global+business+markets+when:1d&hl=en-IN&gl=IN&ceid=IN:en', 'Web/Global-Biz', 5),\n  fetchRssTitles('https://news.google.com/rss/search?q=geopolitics+India+world+when:1d&hl=en-IN&gl=IN&ceid=IN:en', 'Web/Geopolitics', 5),\n  fetchRssTitles('https://news.google.com/rss/search?q=AI+artificial+intelligence+technology+when:1d&hl=en-IN&gl=IN&ceid=IN:en', 'Web/AI-Tech', 5),\n  fetchRssTitles('https://www.reddit.com/r/LocalLLaMA/top/.rss?t=day', 'Reddit/LocalLLaMA', 5),\n  fetchRssTitles('https://www.reddit.com/r/artificial/top/.rss?t=day', 'Reddit/artificial', 5),\n  fetchRssTitles('https://www.youtube.com/feeds/videos.xml?channel_id=UCsBjURrPoezykLs9EqgamOA', 'YouTube/Fireship', 2),\n  fetchRssTitles('https://www.youtube.com/feeds/videos.xml?channel_id=UCbfYPyITQ-7l4upoX8nvctg', 'YouTube/TwoMinutePapers', 2),\n  fetchRssTitles('https://medium.com/feed/tag/artificial-intelligence', 'Medium/AI', 4),\n  fetchHN(6),\n]);\n\nconst aiTechItems = [...redditLlama, ...redditArt, ...hnStories, ...ytFireship, ...yt2Min, ...mediumAi, ...aiWeb];\nconst bizGeoItems = [...bizIndia, ...bizWorld, ...geoWorld];\n\nreturn [{\n  json: {\n    today_date: meta.today_date,\n    runtime_now: meta.runtime_now,\n    ai_tech_raw: aiTechItems.join('\\n') || 'No AI/Tech feed items fetched.',\n    biz_geo_raw: bizGeoItems.join('\\n') || 'No Business/Geopolitics feed items fetched.',\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        0
+      ],
+      "id": "daily-fetch-feeds",
+      "name": "Fetch Multi-Platform News Feeds"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 15,
+        "filters": {
+          "q": "newer_than:2d -category:promotions -category:social"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        360,
+        0
+      ],
+      "id": "daily-fetch-gmail",
+      "name": "Gmail \u2014 Fetch Yesterday & Today Emails",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const feeds = $('Fetch Multi-Platform News Feeds').first().json;\nconst rawItems = $input.all().map(i => i.json);\nconst gmailErr = rawItems.find(e => e && e.error);\nconst emails = rawItems.filter(e => e && !e.error && (e.id || e.subject || e.snippet));\n\nconst emailLines = emails.slice(0, 12).map(e => {\n  const from = e.From || e.from || (e.headers && e.headers.from) || 'Unknown';\n  const subj = e.Subject || e.subject || (e.headers && e.headers.subject) || '(No Subject)';\n  const snip = (e.snippet || '').slice(0, 180);\n  return `- From: ${from} | Subject: ${subj} | Snippet: ${snip}`;\n});\n\nlet emailsRaw = 'No important emails found in the last 48 hours.';\nif (emailLines.length) {\n  emailsRaw = emailLines.join('\\n');\n} else if (gmailErr) {\n  emailsRaw = 'Gmail OAuth credential needs reconnect in n8n (Credentials -> Gmail account -> Reconnect) to include your inbox digest.';\n}\n\nreturn [{\n  json: {\n    today_date: feeds.today_date,\n    runtime_now: feeds.runtime_now,\n    ai_tech_raw: feeds.ai_tech_raw,\n    biz_geo_raw: feeds.biz_geo_raw,\n    emails_raw: emailsRaw,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        0
+      ],
+      "id": "daily-combine-inputs",
+      "name": "Combine News & Emails for Gemini"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'You are Harshil\\'s executive intelligence analyst. Today is ' + $json.today_date + ' (IST).\\nWrite a crisp, high-signal Slack Morning Briefing (under 3,200 characters total, using Slack *bold* and bullet points, NO markdown # headers).\\n\\nStructure it in EXACTLY these 3 sections:\\n\ud83c\udf05 *Good Morning Harshil \u2014 Daily Briefing (' + $json.today_date + ')*\\n\\n\ud83e\udd16 *AI & Technology Pulse (Reddit \u00b7 HN \u00b7 YouTube \u00b7 Medium \u00b7 Web)*\\n- Pick the top 5\u20136 genuinely important AI/Tech developments from yesterday/today. Tag each bullet with its source platform.\\n\\n\ud83c\udf0d *Business & Geopolitics (India & World)*\\n- Pick the top 4\u20135 important India + Global business & geopolitics headlines.\\n\\n\ud83d\udce7 *Important Emails (Yesterday & Today)*\\n- Summarize only genuinely important/actionable emails (ignore newsletters/OTP/automated spam). If none are urgent, say so in one line.\\n\\n--- RAW AI & TECH FEEDS ---\\n' + $json.ai_tech_raw + '\\n\\n--- RAW BUSINESS & GEOPOLITICS FEEDS ---\\n' + $json.biz_geo_raw + '\\n\\n--- RAW RECENT EMAILS ---\\n' + $json.emails_raw }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        860,
+        0
+      ],
+      "id": "daily-gemini-chain",
+      "name": "Gemini \u2014 Synthesize Daily Briefing",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        860,
+        240
+      ],
+      "id": "daily-gemini-model",
+      "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "daily_briefings",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "briefing_date",
+              "fieldValue": "={{ $('Combine News & Emails for Gemini').first().json.today_date }}"
+            },
+            {
+              "fieldId": "news_summary",
+              "fieldValue": "={{ $json.text }}"
+            },
+            {
+              "fieldId": "email_summary",
+              "fieldValue": "={{ $('Combine News & Emails for Gemini').first().json.emails_raw.slice(0, 1500) }}"
+            },
+            {
+              "fieldId": "slack_channel",
+              "fieldValue": "C0C0657PKV3"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1140,
+        0
+      ],
+      "id": "daily-save-supabase",
+      "name": "Supabase \u2014 Archive Daily Briefing",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0C0657PKV3",
+          "mode": "list",
+          "cachedResultName": "personal-agent-v2"
+        },
+        "text": "={{ $('Gemini \u2014 Synthesize Daily Briefing').first().json.text }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        1400,
+        0
+      ],
+      "id": "daily-send-slack",
+      "name": "Slack \u2014 Post Daily Briefing"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 30 Mins \u2014 8AM Catch-Up Trigger": {
+      "main": [
+        [
+          {
+            "node": "Compute IST Date & Hour",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook \u2014 Manual / On-Demand Briefing": {
+      "main": [
+        [
+          {
+            "node": "Compute IST Date & Hour",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute IST Date & Hour": {
+      "main": [
+        [
+          {
+            "node": "Supabase \u2014 Check If Sent Today",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase \u2014 Check If Sent Today": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Catch-Up Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Catch-Up Gate": {
+      "main": [
+        [
+          {
+            "node": "Should Send Briefing Today?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Send Briefing Today?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Multi-Platform News Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Fetch Multi-Platform News Feeds": {
+      "main": [
+        [
+          {
+            "node": "Gmail \u2014 Fetch Yesterday & Today Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail \u2014 Fetch Yesterday & Today Emails": {
+      "main": [
+        [
+          {
+            "node": "Combine News & Emails for Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine News & Emails for Gemini": {
+      "main": [
+        [
+          {
+            "node": "Gemini \u2014 Synthesize Daily Briefing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini \u2014 Synthesize Daily Briefing",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini \u2014 Synthesize Daily Briefing": {
+      "main": [
+        [
+          {
+            "node": "Supabase \u2014 Archive Daily Briefing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase \u2014 Archive Daily Briefing": {
+      "main": [
+        [
+          {
+            "node": "Slack \u2014 Post Daily Briefing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

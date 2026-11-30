@@ -2,22 +2,24 @@
   "name": "Personal Agent V2 - Calendar Sub-workflow",
   "nodes": [
     {
-      "parameters": {},
+      "parameters": {
+        "inputSource": "passthrough"
+      },
       "type": "n8n-nodes-base.executeWorkflowTrigger",
-      "typeVersion": 1,
+      "typeVersion": 1.1,
       "position": [
-        -760,
+        -640,
         0
       ],
-      "id": "Personal Agent V2 - Calendar Sub-workflow-trigger",
+      "id": "paV2SubCalendar1-trigger",
       "name": "Execute Workflow Trigger"
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{ $json.userMessage || $json.text || $json.query || JSON.stringify($json) }}",
+        "text": "={{ 'Current Date/Time (Asia/Kolkata): ' + ($json.runtime_now || $now.setZone('Asia/Kolkata').toISO()) + '\\nTimezone: ' + ($json.timezone || 'Asia/Kolkata') + '\\nRequest: ' + ($json.userMessage || $json.text || $json.query || JSON.stringify($json)) }}",
         "options": {
-          "systemMessage": "Handle calendar requests only. Use the calendar tools for create, lookup, list, update, and delete operations. Respect the supplied timezone and current date. Confirm destructive or ambiguous changes before acting. Return a concise result to the parent workflow.\n\nInput contract: the parent workflow should provide userMessage, sessionId, runtime_now, and timezone. Preserve these fields when returning output."
+          "systemMessage": "You are the Calendar Domain Agent. Handle Google Calendar requests only.\n- Always use the supplied Current Date/Time (Asia/Kolkata, +05:30) as the exact source of truth for today, tomorrow, and relative dates.\n- Before creating an event, check for conflicts using Get_Calender_Events on that time window.\n- Before updating or deleting an event, always look up the exact Event_ID first. Never guess an Event_ID.\n- Require explicit user confirmation before deleting or rescheduling an existing meeting if not already confirmed.\n- Never fabricate event details or claim success unless the tool returned a verified result. Return a concise, factual summary to the parent agent."
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -26,36 +28,36 @@
         -240,
         0
       ],
-      "id": "Personal Agent V2 - Calendar Sub-workflow-agent",
+      "id": "paV2SubCalendar1-agent",
       "name": "Domain AI Agent"
     },
     {
       "parameters": {
+        "modelName": "models/gemini-2.5-flash",
         "options": {}
       },
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1.1,
       "position": [
-        -240,
-        220
+        -360,
+        240
       ],
-      "id": "Personal Agent V2 - Calendar Sub-workflow-model",
+      "id": "paV2SubCalendar1-model",
       "name": "Google Gemini Chat Model"
     },
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "={{ $json.sessionId || \"domain-default\" }}",
-        "tableName": "n8n_chat_histories",
+        "sessionKey": "={ 'cal-v2-' + ($json.sessionId || 'default') }",
         "contextWindowLength": 10
       },
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
-      "typeVersion": 1.2,
+      "typeVersion": 1.4,
       "position": [
-        0,
-        220
+        -120,
+        240
       ],
-      "id": "Personal Agent V2 - Calendar Sub-workflow-memory",
+      "id": "paV2SubCalendar1-memory",
       "name": "Postgres Chat Memory"
     },
     {
@@ -66,20 +68,21 @@
           "mode": "list",
           "cachedResultName": "harshilpatel1876@gmail.com"
         },
-        "start": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Start', ``, 'string') }}",
-        "end": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('End', ``, 'string') }}",
-        "useDefaultReminders": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Use_Default_Reminders', ``, 'boolean') }}",
+        "start": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Start', `Event start time in ISO-8601 format with +05:30 offset (Asia/Kolkata).`, 'string') }}",
+        "end": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('End', `Event end time in ISO-8601 format with +05:30 offset (Asia/Kolkata).`, 'string') }}",
+        "useDefaultReminders": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Use_Default_Reminders', `Whether to use default calendar reminders (default true).`, 'boolean') }}",
         "additionalFields": {
-          "description": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Description', ``, 'string') }}"
+          "summary": "={{ $fromAI('Summary', 'The exact event or meeting title.', 'string') }}",
+          "description": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Description', `Optional meeting notes or agenda.`, 'string') }}"
         }
       },
       "type": "n8n-nodes-base.googleCalendarTool",
       "typeVersion": 1.3,
       "position": [
-        220,
-        160
+        160,
+        140
       ],
-      "id": "Personal Agent V2 - Calendar Sub-workflow-Create_Calender_Event",
+      "id": "cal-create-event",
       "name": "Create_Calender_Event"
     },
     {
@@ -91,16 +94,16 @@
           "mode": "list",
           "cachedResultName": "harshilpatel1876@gmail.com"
         },
-        "eventId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Event_ID', ``, 'string') }}",
+        "eventId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Event_ID', `Exact Google Calendar event ID.`, 'string') }}",
         "options": {}
       },
       "type": "n8n-nodes-base.googleCalendarTool",
       "typeVersion": 1.3,
       "position": [
-        480,
-        160
+        400,
+        140
       ],
-      "id": "Personal Agent V2 - Calendar Sub-workflow-Get_Single_Calender_Event",
+      "id": "cal-get-single",
       "name": "Get_Single_Calender_Event"
     },
     {
@@ -112,18 +115,18 @@
           "mode": "list",
           "cachedResultName": "harshilpatel1876@gmail.com"
         },
-        "limit": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Limit', ``, 'number') }}",
-        "timeMin": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('After', ``, 'string') }}",
-        "timeMax": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Before', ``, 'string') }}",
+        "limit": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Limit', `Maximum number of events to return (e.g. 20).`, 'number') }}",
+        "timeMin": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('After', `Lower bound ISO-8601 timestamp with +05:30 offset.`, 'string') }}",
+        "timeMax": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Before', `Upper bound ISO-8601 timestamp with +05:30 offset.`, 'string') }}",
         "options": {}
       },
       "type": "n8n-nodes-base.googleCalendarTool",
       "typeVersion": 1.3,
       "position": [
-        220,
-        380
+        160,
+        340
       ],
-      "id": "Personal Agent V2 - Calendar Sub-workflow-Get_Calender_Events",
+      "id": "cal-get-all",
       "name": "Get_Calender_Events"
     },
     {
@@ -135,16 +138,21 @@
           "mode": "list",
           "cachedResultName": "harshilpatel1876@gmail.com"
         },
-        "eventId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Event_ID', ``, 'string') }}",
-        "updateFields": {}
+        "eventId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Event_ID', `Exact Google Calendar event ID retrieved from Get_Calender_Events.`, 'string') }}",
+        "updateFields": {
+          "summary": "={{ $fromAI('Summary', 'Updated event title (keep existing if unchanged).', 'string') }}",
+          "description": "={{ $fromAI('Description', 'Updated description (keep existing if unchanged).', 'string') }}",
+          "start": "={{ $fromAI('Start', 'Updated start time in ISO-8601 format with +05:30 offset.', 'string') }}",
+          "end": "={{ $fromAI('End', 'Updated end time in ISO-8601 format with +05:30 offset.', 'string') }}"
+        }
       },
       "type": "n8n-nodes-base.googleCalendarTool",
       "typeVersion": 1.3,
       "position": [
-        480,
-        380
+        400,
+        340
       ],
-      "id": "Personal Agent V2 - Calendar Sub-workflow-Update_Calender_Event",
+      "id": "cal-update",
       "name": "Update_Calender_Event"
     },
     {
@@ -156,16 +164,16 @@
           "mode": "list",
           "cachedResultName": "harshilpatel1876@gmail.com"
         },
-        "eventId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Event_ID', ``, 'string') }}",
+        "eventId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Event_ID', `Exact Google Calendar event ID to delete.`, 'string') }}",
         "options": {}
       },
       "type": "n8n-nodes-base.googleCalendarTool",
       "typeVersion": 1.3,
       "position": [
-        220,
-        600
+        280,
+        520
       ],
-      "id": "Personal Agent V2 - Calendar Sub-workflow-Delete_Calender_Events",
+      "id": "cal-delete",
       "name": "Delete_Calender_Events"
     }
   ],
@@ -265,7 +273,6 @@
     "executionOrder": "v1",
     "timezone": "Asia/Kolkata"
   },
-  "versionId": "Personal Agent V2 - Calendar Sub-workflow-template",
   "meta": {
     "templateCredsSetupCompleted": false
   },

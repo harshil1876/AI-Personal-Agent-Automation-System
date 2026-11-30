@@ -2,22 +2,24 @@
   "name": "Personal Agent V2 - Notes Sub-workflow",
   "nodes": [
     {
-      "parameters": {},
+      "parameters": {
+        "inputSource": "passthrough"
+      },
       "type": "n8n-nodes-base.executeWorkflowTrigger",
-      "typeVersion": 1,
+      "typeVersion": 1.1,
       "position": [
-        -760,
+        -640,
         0
       ],
-      "id": "Personal Agent V2 - Notes Sub-workflow-trigger",
+      "id": "paV2SubNotes0004-trigger",
       "name": "Execute Workflow Trigger"
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{ $json.userMessage || $json.text || $json.query || JSON.stringify($json) }}",
+        "text": "={{ 'Current Date/Time (Asia/Kolkata): ' + ($json.runtime_now || $now.setZone('Asia/Kolkata').toISO()) + '\\nTimezone: ' + ($json.timezone || 'Asia/Kolkata') + '\\nRequest: ' + ($json.userMessage || $json.text || $json.query || JSON.stringify($json)) }}",
         "options": {
-          "systemMessage": "Handle Google Docs notes only. Create, read, and update notes. Do not overwrite existing content unless the user explicitly requests it. Return the document title and operation result clearly.\n\nInput contract: the parent workflow should provide userMessage, sessionId, runtime_now, and timezone. Preserve these fields when returning output."
+          "systemMessage": "You are the Notes Domain Agent. Handle Google Docs notes only.\n- Create, read, and append/insert into notes. If the user asks to create a note with content, first create the doc with Create_Notes_File, then insert the content using Update_Note_File with the returned documentId.\n- Never overwrite existing content unless the user explicitly instructs you to.\n- Return the document title, document ID/link, and verified operation result clearly to the parent agent."
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -26,77 +28,77 @@
         -240,
         0
       ],
-      "id": "Personal Agent V2 - Notes Sub-workflow-agent",
+      "id": "paV2SubNotes0004-agent",
       "name": "Domain AI Agent"
     },
     {
       "parameters": {
+        "modelName": "models/gemini-2.5-flash",
         "options": {}
       },
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1.1,
       "position": [
-        -240,
-        220
+        -360,
+        240
       ],
-      "id": "Personal Agent V2 - Notes Sub-workflow-model",
+      "id": "paV2SubNotes0004-model",
       "name": "Google Gemini Chat Model"
     },
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "={{ $json.sessionId || \"domain-default\" }}",
-        "tableName": "n8n_chat_histories",
+        "sessionKey": "={ 'notes-v2-' + ($json.sessionId || 'default') }",
         "contextWindowLength": 10
       },
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
-      "typeVersion": 1.2,
+      "typeVersion": 1.4,
       "position": [
-        0,
-        220
+        -120,
+        240
       ],
-      "id": "Personal Agent V2 - Notes Sub-workflow-memory",
+      "id": "paV2SubNotes0004-memory",
       "name": "Postgres Chat Memory"
     },
     {
       "parameters": {
         "folderId": "default",
-        "title": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Title', ``, 'string') }}"
+        "title": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Title', `Title of the new Google Doc note.`, 'string') }}"
       },
       "type": "n8n-nodes-base.googleDocsTool",
       "typeVersion": 2,
       "position": [
-        220,
-        160
+        160,
+        140
       ],
-      "id": "Personal Agent V2 - Notes Sub-workflow-Create_Notes_File",
+      "id": "notes-create",
       "name": "Create_Notes_File"
     },
     {
       "parameters": {
         "operation": "get",
-        "documentURL": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Doc_ID_or_URL', ``, 'string') }}",
-        "simple": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Simplify', ``, 'boolean') }}"
+        "documentURL": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Doc_ID_or_URL', `Google Doc ID or URL to read.`, 'string') }}",
+        "simple": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Simplify', `True to return simplified text.`, 'boolean') }}"
       },
       "type": "n8n-nodes-base.googleDocsTool",
       "typeVersion": 2,
       "position": [
-        480,
-        160
+        400,
+        140
       ],
-      "id": "Personal Agent V2 - Notes Sub-workflow-Get_Notes_File",
+      "id": "notes-get",
       "name": "Get_Notes_File"
     },
     {
       "parameters": {
         "operation": "update",
-        "documentURL": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Doc_ID_or_URL', ``, 'string') }}",
-        "simple": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Simplify', ``, 'boolean') }}",
+        "documentURL": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Doc_ID_or_URL', `Google Doc ID or URL to update.`, 'string') }}",
+        "simple": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Simplify', `True for simplified response.`, 'boolean') }}",
         "actionsUi": {
           "actionFields": [
             {
               "action": "insert",
-              "text": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('actionFields0_Old_Text', ``, 'string') }}"
+              "text": "={{ $fromAI('Text_To_Insert', 'The exact note text to insert into the Google Doc.', 'string') }}"
             }
           ]
         }
@@ -104,10 +106,10 @@
       "type": "n8n-nodes-base.googleDocsTool",
       "typeVersion": 2,
       "position": [
-        220,
-        380
+        280,
+        340
       ],
-      "id": "Personal Agent V2 - Notes Sub-workflow-Update_Note_File",
+      "id": "notes-update",
       "name": "Update_Note_File"
     }
   ],
@@ -185,7 +187,6 @@
     "executionOrder": "v1",
     "timezone": "Asia/Kolkata"
   },
-  "versionId": "Personal Agent V2 - Notes Sub-workflow-template",
   "meta": {
     "templateCredsSetupCompleted": false
   },

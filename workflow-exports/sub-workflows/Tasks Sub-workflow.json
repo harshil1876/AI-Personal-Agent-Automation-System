@@ -2,22 +2,24 @@
   "name": "Personal Agent V2 - Tasks Sub-workflow",
   "nodes": [
     {
-      "parameters": {},
+      "parameters": {
+        "inputSource": "passthrough"
+      },
       "type": "n8n-nodes-base.executeWorkflowTrigger",
-      "typeVersion": 1,
+      "typeVersion": 1.1,
       "position": [
-        -760,
+        -640,
         0
       ],
-      "id": "Personal Agent V2 - Tasks Sub-workflow-trigger",
+      "id": "paV2SubTasks0005-trigger",
       "name": "Execute Workflow Trigger"
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{ $json.userMessage || $json.text || $json.query || JSON.stringify($json) }}",
+        "text": "={{ 'Current Date/Time (Asia/Kolkata): ' + ($json.runtime_now || $now.setZone('Asia/Kolkata').toISO()) + '\\nTimezone: ' + ($json.timezone || 'Asia/Kolkata') + '\\nRequest: ' + ($json.userMessage || $json.text || $json.query || JSON.stringify($json)) }}",
         "options": {
-          "systemMessage": "Handle task-management requests only. Create, list, update, and delete tasks. Ask for clarification when the task or due date is ambiguous. Confirm deletions before acting and never claim success without a successful tool result.\n\nInput contract: the parent workflow should provide userMessage, sessionId, runtime_now, and timezone. Preserve these fields when returning output."
+          "systemMessage": "You are the Tasks Domain Agent. Handle Google Tasks requests only.\n- Use the supplied Current Date/Time (Asia/Kolkata) for relative due dates like today or tomorrow.\n- Always call Get_Multiple_Task first to retrieve exact Task_IDs before updating, completing, or deleting a task.\n- Confirm deletions before executing Delete_Tasks if not already explicitly confirmed.\n- Never claim success without a verified Google Tasks tool result. Return a concise, factual summary to the parent agent."
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -26,113 +28,121 @@
         -240,
         0
       ],
-      "id": "Personal Agent V2 - Tasks Sub-workflow-agent",
+      "id": "paV2SubTasks0005-agent",
       "name": "Domain AI Agent"
     },
     {
       "parameters": {
+        "modelName": "models/gemini-2.5-flash",
         "options": {}
       },
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1.1,
       "position": [
-        -240,
-        220
+        -360,
+        240
       ],
-      "id": "Personal Agent V2 - Tasks Sub-workflow-model",
+      "id": "paV2SubTasks0005-model",
       "name": "Google Gemini Chat Model"
     },
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "={{ $json.sessionId || \"domain-default\" }}",
-        "tableName": "n8n_chat_histories",
+        "sessionKey": "={ 'tasks-v2-' + ($json.sessionId || 'default') }",
         "contextWindowLength": 10
       },
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
-      "typeVersion": 1.2,
+      "typeVersion": 1.4,
       "position": [
-        0,
-        220
+        -120,
+        240
       ],
-      "id": "Personal Agent V2 - Tasks Sub-workflow-memory",
+      "id": "paV2SubTasks0005-memory",
       "name": "Postgres Chat Memory"
     },
     {
       "parameters": {
         "operation": "get",
         "task": "MDc4Mjk4MzE1ODg3Mjk5NzMxNDY6MDow",
-        "taskId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Task_ID', ``, 'string') }}"
+        "taskId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Task_ID', `Exact Google Task ID.`, 'string') }}"
       },
       "type": "n8n-nodes-base.googleTasksTool",
       "typeVersion": 1,
       "position": [
-        220,
-        160
+        160,
+        140
       ],
-      "id": "Personal Agent V2 - Tasks Sub-workflow-Get_Single_Task",
+      "id": "tasks-get-single",
       "name": "Get_Single_Task"
     },
     {
       "parameters": {
         "task": "MDc4Mjk4MzE1ODg3Mjk5NzMxNDY6MDow",
-        "title": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Title', ``, 'string') }}",
-        "additionalFields": {}
+        "title": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Title', `Clear task title.`, 'string') }}",
+        "additionalFields": {
+          "dueDate": "={{ $fromAI('Due_Date', 'Optional due date in ISO-8601 format (YYYY-MM-DDTHH:mm:ss.000Z). Leave empty if not provided.', 'string') }}",
+          "notes": "={{ $fromAI('Notes', 'Optional task notes or details.', 'string') }}"
+        }
       },
       "type": "n8n-nodes-base.googleTasksTool",
       "typeVersion": 1,
       "position": [
-        480,
-        160
+        400,
+        140
       ],
-      "id": "Personal Agent V2 - Tasks Sub-workflow-Create_Tasks",
+      "id": "tasks-create",
       "name": "Create_Tasks"
     },
     {
       "parameters": {
         "operation": "getAll",
         "task": "MDc4Mjk4MzE1ODg3Mjk5NzMxNDY6MDow",
-        "returnAll": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Return_All', ``, 'boolean') }}",
+        "returnAll": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Return_All', `True to return all tasks.`, 'boolean') }}",
         "additionalFields": {}
       },
       "type": "n8n-nodes-base.googleTasksTool",
       "typeVersion": 1,
       "position": [
-        220,
-        380
+        160,
+        340
       ],
-      "id": "Personal Agent V2 - Tasks Sub-workflow-Get_Multiple_Task",
+      "id": "tasks-get-all",
       "name": "Get_Multiple_Task"
     },
     {
       "parameters": {
         "operation": "update",
         "task": "MDc4Mjk4MzE1ODg3Mjk5NzMxNDY6MDow",
-        "taskId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Task_ID', ``, 'string') }}",
-        "updateFields": {}
+        "taskId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Task_ID', `Exact Google Task ID retrieved from Get_Multiple_Task.`, 'string') }}",
+        "updateFields": {
+          "title": "={{ $fromAI('Title', 'Updated task title (keep existing if unchanged).', 'string') }}",
+          "status": "={{ $fromAI('Status', 'Task status: needsAction or completed.', 'string') }}",
+          "dueDate": "={{ $fromAI('Due_Date', 'Updated due date in ISO-8601 format if changed.', 'string') }}",
+          "notes": "={{ $fromAI('Notes', 'Updated task notes if changed.', 'string') }}"
+        }
       },
       "type": "n8n-nodes-base.googleTasksTool",
       "typeVersion": 1,
       "position": [
-        480,
-        380
+        400,
+        340
       ],
-      "id": "Personal Agent V2 - Tasks Sub-workflow-Update_Tasks",
+      "id": "tasks-update",
       "name": "Update_Tasks"
     },
     {
       "parameters": {
         "operation": "delete",
         "task": "MDc4Mjk4MzE1ODg3Mjk5NzMxNDY6MDow",
-        "taskId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Task_ID', ``, 'string') }}"
+        "taskId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Task_ID', `Exact Google Task ID to delete.`, 'string') }}"
       },
       "type": "n8n-nodes-base.googleTasksTool",
       "typeVersion": 1,
       "position": [
-        220,
-        600
+        280,
+        520
       ],
-      "id": "Personal Agent V2 - Tasks Sub-workflow-Delete_Tasks",
+      "id": "tasks-delete",
       "name": "Delete_Tasks"
     }
   ],
@@ -232,7 +242,6 @@
     "executionOrder": "v1",
     "timezone": "Asia/Kolkata"
   },
-  "versionId": "Personal Agent V2 - Tasks Sub-workflow-template",
   "meta": {
     "templateCredsSetupCompleted": false
   },
