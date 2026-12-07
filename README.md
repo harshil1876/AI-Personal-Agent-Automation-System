@@ -51,6 +51,11 @@ Incoming requests in Slack route through a **Cloudflare Tunnel** to a self-hoste
 - **CEO-Governed Local Sync (`cosApprovedSync3` + `tools/videos_ai_sync.py`):** Enforces a 48-hour data guardrail, 4–5 video batch pattern rule, semantic deduplication, and append-only syncing into `Videos AI` with timestamped backups.
 - **Web Dashboard Features:** Recharts YT Studio graphs, dedicated `/platform/[slug]` & `/video/[id]` pages, `/pipeline` ideas tracker, multi-turn `/updates` Counter-Question Chat in Supabase, and credit-guarded **Apify Competitor Radar** + **vidIQ MCP** intelligence.
 
+### 7. Book OS — Amazon KDP Publishing House & AI Studio
+- Companion repository: **[Book-OS](https://github.com/harshil1876/Book-OS)** · Live Dashboard: `https://book-os-dashboard-chi.vercel.app`
+- **Shared Cloud Brain:** Uses the same **Supabase (`personal-ai-os`)** and **Notion (`Book OS — KDP Publishing Tracker`)** workspace for persistent manuscripts, CEO Strategy Chat threads, and KDP royalty logs.
+- **Live Market & Publishing Engine:** Combines the free **Google Books API**, **Gemini 2.5 Flash-Lite + NVIDIA NIM** recommendations, Recharts royalty/stage analytics, and a local Python exporter (`engine/kdp_engine.py`) producing KDP-ready `.epub`, `6"×9"` `.pdf`, `1600×2560` covers, and KDP Upload Sheets.
+
 ---
 
 ## Architecture
