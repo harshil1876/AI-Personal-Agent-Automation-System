@@ -41,7 +41,15 @@ Incoming requests in Slack route through a **Cloudflare Tunnel** to a self-hoste
 - **Shared Context (`shared_context`):** Cross-channel/cross-agent memory in Supabase so n8n, Hermes Agent, and OpenClaw share recent context.
 
 ### 5. Safety, Audit Trail & Error Monitoring
-- Global **Error & OAuth Monitor** (`Personal Agent V2 - Error & OAuth Monitor`) logs workflow/credential failures to Supabase (`action_audit_log`) and sends instant alerts to Slack.
+- Global **Error & OAuth Monitor** (`Personal Agent V2 - Error & OAuth Monitor`) logs workflow/credential failures to Supabase (`action_audit_log`) and sends instant alerts to `#personal-agent-v2` (and `#content-os` for Content OS workflows).
+
+### 6. Content OS — `Videos AI` Growth & Analytics Engine
+- Companion repository: **[Content-OS](https://github.com/harshil1876/Content-OS)** · Live Dashboard: `https://content-os-dashboard.vercel.app`
+- **Multi-Platform Live Sync (`cosEodScan000001`):** Pulls real **YouTube Data API v3 + YouTube Analytics API** (Shorts vs. Long-Form, Views, AVD, Watch Time, Subscribers), **Instagram Graph API v22.0** (Views, Reach, Watch Time, Followers), and **X CSV Imports** (`cosXImport000002`) into Notion with permanent per-video upsert (zero duplicate rows).
+- **Slack `#content-os` Assistant (`cosSlackAgent004`):** Ask for platform totals, request 8-point audits, trigger `sync now`, or run `approve <id>` / `reject <id>` from Slack Desktop or Mobile.
+- **Weekly Digest (`cosWeeklyDigest5`):** Posts a Sunday 9:00 PM IST Content OS performance summary to `#personal-agent-v2`.
+- **CEO-Governed Local Sync (`cosApprovedSync3` + `tools/videos_ai_sync.py`):** Enforces a 48-hour data guardrail, 4–5 video batch pattern rule, semantic deduplication, and append-only syncing into `Videos AI` with timestamped backups.
+- **Web Dashboard Features:** Recharts YT Studio graphs, dedicated `/platform/[slug]` & `/video/[id]` pages, `/pipeline` ideas tracker, multi-turn `/updates` Counter-Question Chat in Supabase, and credit-guarded **Apify Competitor Radar** + **vidIQ MCP** intelligence.
 
 ---
 
