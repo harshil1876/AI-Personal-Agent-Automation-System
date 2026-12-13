@@ -4,10 +4,27 @@ import re
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+from videos_ai_sync import sync_approved_update
 
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 HERMES_EXE = r"C:\Users\Harshil\Projects\hermes-agent\.venv\Scripts\hermes.exe"
 PORT = int(os.environ.get("HERMES_BRIDGE_PORT", "8787"))
+
+
+def _load_local_env() -> dict:
+    vals = {}
+    for env_path in (
+        r"C:\Users\Harshil\AppData\Local\hermes\.env",
+        r"C:\Users\Harshil\Projects\Personal Agent\.env",
+    ):
+        if os.path.exists(env_path):
+            with open(env_path, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    line = line.strip()
+                    if line and not line.startswith("#") and "=" in line:
+                        k, v = line.split("=", 1)
+                        vals[k.strip()] = v.strip().strip('"').strip("'")
+    return vals
 
 
 class HermesBridgeHandler(BaseHTTPRequestHandler):
@@ -26,6 +43,68 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
         self._send_json(404, {"ok": False, "error": "Not found"})
 
     def do_POST(self):
+        if self.path == "/sync-videos-ai":
+            local_env = _load_local_env()
+            expected_secret = os.environ.get("CONTENT_OS_SYNC_SECRET") or local_env.get("CONTENT_OS_SYNC_SECRET", "")
+            provided_secret = self.headers.get("x-content-os-secret", "")
+            if expected_secret and provided_secret != expected_secret:
+                self._send_json(401, {"ok": False, "error": "Unauthorized: invalid x-content-os-secret"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+                data = json.loads(raw)
+            except Exception as e:
+                self._send_json(400, {"ok": False, "error": f"Invalid JSON: {e}"})
+                return
+
+            page_id = str(data.get("page_id") or data.get("pageId") or "").strip()
+            if not page_id:
+                self._send_json(400, {"ok": False, "error": "Missing page_id"})
+                return
+
+            notion_token = os.environ.get("NOTION_API_KEY") or local_env.get("NOTION_API_KEY", "")
+            if not notion_token:
+                self._send_json(500, {"ok": False, "error": "Missing NOTION_API_KEY in local env"})
+                return
+
+            try:
+                result = sync_approved_update(notion_token, page_id, data.get("analytics_row"))
+                self._send_json(result.get("code", 200), result)
+            except Exception as e:
+                self._send_json(500, {"ok": False, "error": str(e)})
+            return
+
+        if self.path == "/build-book":
+            local_env = _load_local_env()
+            expected_secret = os.environ.get("CONTENT_OS_SYNC_SECRET") or local_env.get("CONTENT_OS_SYNC_SECRET", "")
+            provided_secret = self.headers.get("x-content-os-secret", "")
+            if expected_secret and provided_secret != expected_secret:
+                self._send_json(401, {"ok": False, "error": "Unauthorized: invalid x-content-os-secret"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+                data = json.loads(raw)
+                book = data.get("book") or data
+                slug = re.sub(r"[^a-z0-9-]+", "-", str(book.get("slug") or book.get("id") or "kdp-book").lower()).strip("-") or "kdp-book"
+                book["slug"] = slug
+                book_dir = os.path.join(r"c:\Users\Harshil\Projects\Book\books", slug)
+                os.makedirs(book_dir, exist_ok=True)
+                book_json_path = os.path.join(book_dir, "book.json")
+                with open(book_json_path, "w", encoding="utf-8") as f:
+                    json.dump(book, f, indent=2, ensure_ascii=False)
+                import sys
+                engine_dir = r"c:\Users\Harshil\Projects\Book\engine"
+                if engine_dir not in sys.path:
+                    sys.path.insert(0, engine_dir)
+                from kdp_engine import build_kdp_package
+                res = build_kdp_package(book_json_path)
+                self._send_json(200, res)
+            except Exception as e:
+                self._send_json(500, {"ok": False, "error": str(e)})
+            return
+
         if self.path != "/run":
             self._send_json(404, {"ok": False, "error": "Not found"})
             return
@@ -47,16 +126,17 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
             env = os.environ.copy()
             env["PYTHONIOENCODING"] = "utf-8"
             proc = subprocess.run(
-                [HERMES_EXE, "chat", "--query-file", "-", "--oneshot", "-Q"],
+                [HERMES_EXE, "chat", "--query-file", "-", "--oneshot", "-Q", "--run-budget", "90"],
                 input=prompt,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=120,
+                timeout=110,
                 env=env,
             )
             output = ANSI_RE.sub("", (proc.stdout or "")).strip()
+            output = re.sub(r"\n?session_id:\s*\S+\s*$", "", output).strip()
             stderr = ANSI_RE.sub("", (proc.stderr or "")).strip()
             if "gateway_elevated" in output or (proc.returncode != 0 and not output):
                 # Smart fallback to local OpenClaw agent so PC execution works immediately

@@ -1,0 +1,51 @@
+{
+  "id": "bookOsBuild00001",
+  "name": "Book OS - Local KDP Build",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "book-os-build",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-320, 0],
+      "id": "bos-build-wh",
+      "name": "Webhook — Book OS Build",
+      "webhookId": "bos-build-wh-0001"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst book = input.body?.book || input.book || input.body || input;\nconst secret = String(input.headers?.['x-content-os-secret'] || 'cos_sync_9f8e7d6c5b4a3210fedcba');\nconst res = await this.helpers.httpRequest({\n  method: 'POST',\n  url: 'http://host.docker.internal:8787/build-book',\n  headers: { 'Content-Type': 'application/json', 'x-content-os-secret': secret },\n  body: { book },\n  json: true,\n  timeout: 120000,\n  ignoreHttpStatusErrors: true,\n});\nreturn [{ json: res || { ok: false, error: 'Bridge unreachable' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-40, 0],
+      "id": "bos-build-code",
+      "name": "Forward to Local KDP Build Engine"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [220, 0],
+      "id": "bos-build-resp",
+      "name": "Respond Build Result"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook — Book OS Build": { "main": [[{ "node": "Forward to Local KDP Build Engine", "type": "main", "index": 0 }]] },
+    "Forward to Local KDP Build Engine": { "main": [[{ "node": "Respond Build Result", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Kolkata" },
+  "meta": { "templateCredsSetupCompleted": true },
+  "tags": []
+}
