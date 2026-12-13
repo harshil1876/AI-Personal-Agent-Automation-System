@@ -87,9 +87,11 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                 raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 data = json.loads(raw)
                 book = data.get("book") or data
-                slug = re.sub(r"[^a-z0-9-]+", "-", str(book.get("slug") or book.get("id") or "kdp-book").lower()).strip("-") or "kdp-book"
+                raw_title = str(book.get("title") or book.get("slug") or book.get("id") or "KDP-Book").strip()
+                folder_name = re.sub(r'[<>:"/\\|?*]+', "", raw_title).strip() or "KDP-Book"
+                slug = re.sub(r"[^a-z0-9-]+", "-", raw_title.lower()).strip("-") or "kdp-book"
                 book["slug"] = slug
-                book_dir = os.path.join(r"c:\Users\Harshil\Projects\Book\books", slug)
+                book_dir = os.path.join(r"c:\Users\Harshil\Projects\Book\books", folder_name)
                 os.makedirs(book_dir, exist_ok=True)
                 book_json_path = os.path.join(book_dir, "book.json")
                 with open(book_json_path, "w", encoding="utf-8") as f:
