@@ -1,0 +1,281 @@
+{
+  "id": "paV2HeroEmail011",
+  "name": "Personal Agent V2 - Hero Email Assistant",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
+  },
+  "nodes": [
+    {
+      "id": "he-cron",
+      "name": "Every 3 Hours — Email Triage",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -900,
+        -100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "he-wh",
+      "name": "Webhook — Manual Email Triage",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "he-wh-0011",
+      "position": [
+        -900,
+        120
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hero-email-triage",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "he-gmail",
+      "name": "Gmail — Fetch Unread Important Emails",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -620,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "1ErbUmZyciLuezFU",
+          "name": "Gmail account"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 8,
+        "filters": {
+          "q": "is:unread newer_than:2d -category:promotions -category:social -category:updates"
+        }
+      }
+    },
+    {
+      "id": "he-filter",
+      "name": "Filter New Unprocessed Emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -360,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const raw = $input.all().map(i => i.json).filter(e => e && !e.error && e.id);\nif (!raw.length) return [];\nconst SUPA_URL = 'YOUR_SUPABASE_URL';\nconst SUPA_KEY = 'YOUR_SUPABASE_SERVICE_KEY';\nconst sHdr = { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${SUPA_KEY}` };\nlet seen = new Set();\ntry {\n  const logs = await this.helpers.httpRequest({\n    method: 'GET',\n    url: `${SUPA_URL}/rest/v1/action_audit_log?action_type=eq.hero_email_triaged&order=created_at.desc&limit=50`,\n    headers: sHdr,\n    json: true,\n  });\n  for (const r of (Array.isArray(logs) ? logs : [])) {\n    const m = String(r.details || '').match(/msg:([a-zA-Z0-9_-]+)/);\n    if (m) seen.add(m[1]);\n  }\n} catch (e) {}\n\nconst noiseRe = /(noreply|no-reply|newsletter|digest|otp|verification code|alert|notification|billing|invoice|receipt|groww|linkedin|spotify|google ads)/i;\nconst fresh = raw.filter(e => {\n  if (seen.has(e.id)) return false;\n  const from = String(e.From || e.from || '');\n  const subj = String(e.Subject || e.subject || '');\n  if (noiseRe.test(from) || /unsubscribe|otp|verification code/i.test(subj)) return false;\n  return true;\n});\n\nreturn fresh.slice(0, 5).map(e => ({\n  json: {\n    id: e.id,\n    threadId: e.threadId || '',\n    from: String(e.From || e.from || 'Unknown'),\n    subject: String(e.Subject || e.subject || '(No Subject)'),\n    snippet: String(e.snippet || '').slice(0, 600),\n  }\n}));"
+      }
+    },
+    {
+      "id": "he-llm",
+      "name": "Hero Email Router & Draft Writer",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        -80,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "parameters": {
+        "promptType": "define",
+        "needsFallback": true,
+        "text": "={{ 'You are Harshil Patel\\'s Hero Email Assistant (built like a trained new hire).\\n\\nPLAYBOOK LANES:\\n1. sponsor_collab: Brand deals, AI tool sponsorships, affiliate partnerships -> thank them, confirm AI/Tech YouTube+IG focus, ask for tool link, deliverable, timeline & budget.\\n2. client_job: Freelance n8n/AI agent leads, Mercor/micro1/Turing remote AI jobs -> express clear interest, mention n8n/AI Agents/Next.js stack if client lead, propose next steps.\\n3. urgent_action: KDP/YouTube/Meta/Google/Bank deadlines -> do NOT draft external reply, summarize exact action.\\n4. ignore: Automated blasts, newsletters, spam.\\n5. ask_ceo: Ambiguous human email -> ask Harshil how to reply.\\n\\nTone: 100% simple, polite, direct English, 2-4 short sentences max, sign off Best,\\\\nHarshil Patel.\\n\\nReturn ONLY valid JSON:\\n{\"lane\":\"sponsor_collab|client_job|urgent_action|ignore|ask_ceo\",\"summary\":\"1-2 sentence summary\",\"shouldDraft\":true,\"draftSubject\":\"Re: ...\",\"draftBody\":\"...\"}' + '\\n\\nFROM: ' + $json.from + '\\nSUBJECT: ' + $json.subject + '\\nSNIPPET: ' + $json.snippet }}"
+      }
+    },
+    {
+      "id": "he-gemini",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -120,
+        220
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "D3Rf6xXn3uTUuaKr",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash-lite",
+        "options": {}
+      }
+    },
+    {
+      "id": "he-nvidia",
+      "name": "NVIDIA NIM Fallback Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        80,
+        220
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "nvidiaNimCred001",
+          "name": "NVIDIA NIM API"
+        }
+      },
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "nvidia/nemotron-3.5-lightning-30b-a3b"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "he-parse",
+      "name": "Log Triage & Format Slack Approval Card",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const SUPA_URL = 'YOUR_SUPABASE_URL';\nconst SUPA_KEY = 'YOUR_SUPABASE_SERVICE_KEY';\nconst sHdr = { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' };\nconst email = $('Filter New Unprocessed Emails').item.json;\nconst raw = String($input.item.json.text || '').trim();\nlet parsed = { lane: 'ask_ceo', summary: email.snippet.slice(0, 140), shouldDraft: false, draftSubject: 'Re: ' + email.subject, draftBody: '' };\ntry {\n  const c = raw.replace(/^```json\\s*/i, '').replace(/```\\s*$/, '').trim();\n  const s = c.indexOf('{'), e = c.lastIndexOf('}');\n  parsed = JSON.parse(s !== -1 && e > s ? c.slice(s, e + 1) : c);\n} catch (e) {}\n\ntry {\n  await this.helpers.httpRequest({\n    method: 'POST',\n    url: `${SUPA_URL}/rest/v1/action_audit_log`,\n    headers: sHdr,\n    body: {\n      workflow_name: 'Personal Agent V2 - Hero Email Assistant',\n      action_type: 'hero_email_triaged',\n      status: 'success',\n      details: `msg:${email.id} lane:${parsed.lane} from:${email.from.slice(0, 60)}`,\n    },\n    json: true,\n  });\n} catch (e) {}\n\nif (parsed.lane === 'ignore') return [];\n\nconst slackText = `📧 *Hero Email Assistant [${parsed.lane}]*\\n` +\n  `• *From:* ${email.from}\\n` +\n  `• *Subject:* ${email.subject}\\n` +\n  `• *Summary:* ${parsed.summary}\\n` +\n  (parsed.shouldDraft && parsed.draftBody\n    ? `\\n✍️ *Suggested Draft (saved in Gmail Drafts — NOT sent):*\\n${parsed.draftBody}\\n\\n_Review & send from Gmail or reply here to adjust._`\n    : `\\n_No reply drafted — tell me if you want me to draft one._`);\n\nreturn [{ json: { ...email, ...parsed, slack_text: slackText.slice(0, 3200) } }];"
+      }
+    },
+    {
+      "id": "he-slack",
+      "name": "Slack — Send Email Approval Card",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "Gd1CqWPy9DavkdrJ",
+          "name": "Slack account"
+        }
+      },
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0C0657PKV3",
+          "mode": "list",
+          "cachedResultName": "personal-agent-v2"
+        },
+        "text": "={{ $json.slack_text }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 3 Hours — Email Triage": {
+      "main": [
+        [
+          {
+            "node": "Gmail — Fetch Unread Important Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Manual Email Triage": {
+      "main": [
+        [
+          {
+            "node": "Gmail — Fetch Unread Important Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail — Fetch Unread Important Emails": {
+      "main": [
+        [
+          {
+            "node": "Filter New Unprocessed Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Unprocessed Emails": {
+      "main": [
+        [
+          {
+            "node": "Hero Email Router & Draft Writer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Hero Email Router & Draft Writer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA NIM Fallback Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Hero Email Router & Draft Writer",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Hero Email Router & Draft Writer": {
+      "main": [
+        [
+          {
+            "node": "Log Triage & Format Slack Approval Card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Triage & Format Slack Approval Card": {
+      "main": [
+        [
+          {
+            "node": "Slack — Send Email Approval Card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

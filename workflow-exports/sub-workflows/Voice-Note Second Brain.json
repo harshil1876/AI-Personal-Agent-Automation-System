@@ -1,0 +1,213 @@
+{
+  "id": "paV2VoiceBrain12",
+  "name": "Personal Agent V2 - Voice-Note Second Brain",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
+  },
+  "nodes": [
+    {
+      "id": "vb-wh",
+      "name": "Webhook — Voice Note to Second Brain",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "vb-wh-0012",
+      "position": [
+        -640,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice-note-brain",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "vb-prep",
+      "name": "Prepare Voice Note / Transcript Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -380,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst body = input.body || input || {};\nconst transcript = String(body.transcript || body.text || body.note || '').trim();\nconst title = String(body.title || body.fileName || 'Voice Note').trim();\nconst source = String(body.source || 'Slack / Voice Note').trim();\nconst today = $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd');\nif (!transcript) {\n  return [{ json: { error: 'Missing transcript/text payload', today, title, source, transcript: '' } }];\n}\nreturn [{ json: { today, title, source, transcript } }];"
+      }
+    },
+    {
+      "id": "vb-llm",
+      "name": "Gemini — Extract Summary, Decisions & Tasks",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        -100,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "parameters": {
+        "promptType": "define",
+        "needsFallback": true,
+        "text": "={{ 'You are Harshil\\'s Voice-Note Second Brain (free Fireflies/memory assistant).\\nTurn this raw voice note or meeting transcript into structured memory.\\nReturn ONLY valid JSON (no ** double asterisks):\\n{\"topic\":\"short title\",\"summary\":\"2-3 crisp sentences\",\"decisions\":[\"key decisions or insights\"],\"action_items\":[{\"task\":\"specific action\",\"priority\":\"High|Medium|Low\"}]}\\n\\nDATE: ' + $json.today + '\\nTITLE: ' + $json.title + '\\nTRANSCRIPT:\\n' + $json.transcript }}"
+      }
+    },
+    {
+      "id": "vb-gemini",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -140,
+        220
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "D3Rf6xXn3uTUuaKr",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      }
+    },
+    {
+      "id": "vb-nvidia",
+      "name": "NVIDIA NIM Fallback Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        60,
+        220
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "nvidiaNimCred001",
+          "name": "NVIDIA NIM API"
+        }
+      },
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "nvidia/nemotron-3.5-lightning-30b-a3b"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "vb-save",
+      "name": "Save to Supabase Second Brain & Tasks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        180,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const SUPA_URL = 'YOUR_SUPABASE_URL';\nconst SUPA_KEY = 'YOUR_SUPABASE_SERVICE_KEY';\nconst sHdr = { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' };\nconst prep = $('Prepare Voice Note / Transcript Input').first().json;\nconst raw = String($input.first().json.text || '').trim();\nlet parsed = { topic: prep.title, summary: prep.transcript.slice(0, 300), decisions: [], action_items: [] };\ntry {\n  const c = raw.replace(/^```json\\s*/i, '').replace(/```\\s*$/, '').trim();\n  const s = c.indexOf('{'), e = c.lastIndexOf('}');\n  parsed = JSON.parse(s !== -1 && e > s ? c.slice(s, e + 1) : c);\n} catch (e) {}\n\n// 1. Save structured memory to Supabase shared_context\ntry {\n  await this.helpers.httpRequest({\n    method: 'POST',\n    url: `${SUPA_URL}/rest/v1/shared_context`,\n    headers: sHdr,\n    body: {\n      channel: 'voice-second-brain',\n      agent_source: prep.source,\n      topic: `${prep.today}: ${parsed.topic || prep.title}`.slice(0, 180),\n      summary: JSON.stringify(parsed),\n    },\n    json: true,\n  });\n} catch (e) {}\n\n// 2. Auto-insert extracted action items into tasks table\nlet tasksCreated = 0;\nfor (const a of (Array.isArray(parsed.action_items) ? parsed.action_items.slice(0, 6) : [])) {\n  if (!a.task) continue;\n  try {\n    await this.helpers.httpRequest({\n      method: 'POST',\n      url: `${SUPA_URL}/rest/v1/tasks`,\n      headers: sHdr,\n      body: {\n        title: String(a.task).slice(0, 200),\n        status: 'pending',\n        priority: String(a.priority || 'Medium'),\n        notes: `From Voice Note (${prep.today}): ${parsed.topic || prep.title}`,\n      },\n      json: true,\n    });\n    tasksCreated++;\n  } catch (e) {}\n}\n\nconst decisionsTxt = (parsed.decisions || []).length ? '\\n*Key Insights / Decisions:*\\n' + parsed.decisions.map(d => `• ${d}`).join('\\n') : '';\nconst tasksTxt = (parsed.action_items || []).length ? '\\n*Action Items Saved (' + tasksCreated + '):*\\n' + parsed.action_items.map(a => `• [${a.priority || 'Medium'}] ${a.task}`).join('\\n') : '';\nconst slackMsg = `🎙️ *Voice-Note Second Brain Saved — ${parsed.topic || prep.title} (${prep.today})*\\n\\n*Summary:* ${parsed.summary}${decisionsTxt}${tasksTxt}`;\n\nreturn [{ json: { ok: true, topic: parsed.topic, tasks_created: tasksCreated, slack_text: slackMsg.slice(0, 3200) } }];"
+      }
+    },
+    {
+      "id": "vb-slack",
+      "name": "Slack — Post Second Brain Summary",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "Gd1CqWPy9DavkdrJ",
+          "name": "Slack account"
+        }
+      },
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0C0657PKV3",
+          "mode": "list",
+          "cachedResultName": "personal-agent-v2"
+        },
+        "text": "={{ $json.slack_text }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook — Voice Note to Second Brain": {
+      "main": [
+        [
+          {
+            "node": "Prepare Voice Note / Transcript Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Voice Note / Transcript Input": {
+      "main": [
+        [
+          {
+            "node": "Gemini — Extract Summary, Decisions & Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini — Extract Summary, Decisions & Tasks",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA NIM Fallback Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini — Extract Summary, Decisions & Tasks",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Gemini — Extract Summary, Decisions & Tasks": {
+      "main": [
+        [
+          {
+            "node": "Save to Supabase Second Brain & Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Supabase Second Brain & Tasks": {
+      "main": [
+        [
+          {
+            "node": "Slack — Post Second Brain Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

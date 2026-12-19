@@ -107,6 +107,62 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "error": str(e)})
             return
 
+        if self.path == "/pc-operator":
+            expected_secret = os.environ.get("CONTENT_OS_SYNC_SECRET") or local_env.get("CONTENT_OS_SYNC_SECRET", "")
+            provided_secret = self.headers.get("x-content-os-secret", "")
+            if expected_secret and provided_secret != expected_secret:
+                self._send_json(401, {"ok": False, "error": "Unauthorized: invalid x-content-os-secret"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+                data = json.loads(raw)
+                action = str(data.get("action") or "status").strip().lower()
+                if action == "status":
+                    docker_out = subprocess.run(
+                        ["docker", "ps", "--format", "{{.Names}}: {{.Status}}"],
+                        capture_output=True, text=True, timeout=10
+                    ).stdout.strip()
+                    self._send_json(200, {
+                        "ok": True,
+                        "action": "status",
+                        "bridge": "online",
+                        "docker": docker_out.splitlines() if docker_out else [],
+                        "allowed_actions": ["status", "list_projects", "open_url", "sync_videos_ai", "openbot_task"],
+                    })
+                elif action == "list_projects":
+                    root = r"C:\Users\Harshil\Projects"
+                    dirs = sorted([d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d))])
+                    self._send_json(200, {"ok": True, "action": "list_projects", "projects": dirs})
+                elif action == "open_url":
+                    url = str(data.get("url") or "").strip()
+                    if not (url.startswith("https://") or url.startswith("http://localhost")):
+                        self._send_json(400, {"ok": False, "error": "Only https:// or http://localhost URLs are allowed"})
+                        return
+                    os.startfile(url)
+                    self._send_json(200, {"ok": True, "action": "open_url", "opened": url})
+                elif action == "sync_videos_ai":
+                    sync_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "videos_ai_sync.py")
+                    proc = subprocess.run(["python", sync_script], capture_output=True, text=True, timeout=45)
+                    self._send_json(200, {"ok": proc.returncode == 0, "action": "sync_videos_ai", "output": (proc.stdout or proc.stderr)[-2000:]})
+                elif action == "openbot_task":
+                    task = str(data.get("task") or "").strip()
+                    if not task:
+                        self._send_json(400, {"ok": False, "error": "Missing task description"})
+                        return
+                    proc = subprocess.run(
+                        [HERMES_EXE, "chat", "--query-file", "-", "--oneshot", "-Q", "--run-budget", "90"],
+                        input=f"PC Operator Task (safe local execution): {task}",
+                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=110
+                    )
+                    out = ANSI_RE.sub("", (proc.stdout or proc.stderr or "")).strip()
+                    self._send_json(200, {"ok": proc.returncode == 0, "action": "openbot_task", "output": out[-3000:]})
+                else:
+                    self._send_json(400, {"ok": False, "error": f"Unknown PC Operator action: {action}"})
+            except Exception as e:
+                self._send_json(500, {"ok": False, "error": str(e)})
+            return
+
         if self.path != "/run":
             self._send_json(404, {"ok": False, "error": "Not found"})
             return

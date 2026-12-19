@@ -1,0 +1,76 @@
+{
+  "id": "paV2PcOperator13",
+  "name": "Personal Agent V2 - PC Operator Sub-workflow",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
+  },
+  "nodes": [
+    {
+      "id": "po-wh",
+      "name": "Webhook — PC Operator",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "po-wh-0013",
+      "position": [
+        -480,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pc-operator",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "po-call",
+      "name": "Call Local Hermes PC Operator",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -200,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8787/pc-operator",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-content-os-secret",
+              "value": "YOUR_SYNC_SECRET"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body || $json) }}",
+        "options": {
+          "timeout": 115000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook — PC Operator": {
+      "main": [
+        [
+          {
+            "node": "Call Local Hermes PC Operator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
