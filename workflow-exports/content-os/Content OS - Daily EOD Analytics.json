@@ -1,0 +1,690 @@
+{
+  "updatedAt": "2026-12-07T13:02:03.000Z",
+  "createdAt": "2026-12-06T06:26:09.347Z",
+  "id": "cosEodScan000001",
+  "name": "Content OS - Sync & Weekly Sunday Engine",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1160,
+        -100
+      ],
+      "id": "cos-eod-cron",
+      "name": "Every 5 Mins — 9PM IST Catch-Up Trigger"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "content-os-eod-scan",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1160,
+        120
+      ],
+      "id": "cos-eod-wh",
+      "name": "Webhook — Manual EOD Scan",
+      "webhookId": "cos-eod-wh-0001"
+    },
+    {
+      "parameters": {
+        "jsCode": "const nowIST = $now.setZone('Asia/Kolkata');\nconst todayDate = nowIST.toFormat('yyyy-MM-dd');\nconst weekKey = nowIST.toFormat(\"kkkk-'W'WW\");\nconst dayOfWeek = Number(nowIST.toFormat('c')); // 7 = Sunday\nconst currentHour = Number(nowIST.toFormat('H'));\nconst input = $input.first().json || {};\nconst body = input.body || input || {};\nconst force = Boolean(body.force || false);\nconst syncOnly = Boolean(body.syncOnly || false);\nconst forceWeekly = Boolean(body.forceWeekly || false);\n\nreturn [{\n  json: {\n    today_date: todayDate,\n    week_key: weekKey,\n    day_of_week: dayOfWeek,\n    current_hour: currentHour,\n    runtime_now: nowIST.toISO(),\n    force,\n    sync_only: syncOnly,\n    force_weekly: forceWeekly,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -900,
+        0
+      ],
+      "id": "cos-eod-ist",
+      "name": "Compute IST Date & 9PM Gate"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "action_audit_log",
+        "limit": 20
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        0
+      ],
+      "id": "cos-eod-supa-check",
+      "name": "Supabase — Check If EOD Sent Today",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "CH2DSd62gylCFrSX",
+          "name": "Supabase Personal AI OS"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $('Compute IST Date & 9PM Gate').first().json;\nconst SUPA_URL = 'YOUR_SUPABASE_URL';\nconst SUPA_KEY = 'YOUR_SUPABASE_SERVICE_KEY';\nconst sHdr = { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${SUPA_KEY}` };\n\nlet recentLogs = [];\ntry {\n  recentLogs = await this.helpers.httpRequest({\n    method: 'GET',\n    url: `${SUPA_URL}/rest/v1/action_audit_log?order=created_at.desc&limit=40`,\n    headers: sHdr,\n    json: true,\n  });\n} catch (e) {\n  recentLogs = [];\n}\n\nconst syncedToday = (Array.isArray(recentLogs) ? recentLogs : []).some(r =>\n  (r.action_type === 'content_os_sync_done' || r.action_type === 'content_os_weekly_sent') &&\n  String(r.details || '').includes(meta.today_date)\n);\nconst weeklySent = (Array.isArray(recentLogs) ? recentLogs : []).some(r =>\n  r.action_type === 'content_os_weekly_sent' &&\n  String(r.details || '').includes(meta.week_key)\n);\n\n// Weekly Sunday Recommendation Engine & Report: ONLY once per week on Sunday (>= 21:00 IST) or catch-up Mon if Sunday missed\nconst isSundayWindow = (meta.day_of_week === 7 && meta.current_hour >= 21) || (meta.day_of_week === 1 && meta.current_hour >= 9);\nconst runWeeklyReport = meta.force_weekly || (!meta.sync_only && !weeklySent && isSundayWindow);\nconst shouldRunSync = meta.force || runWeeklyReport || (!syncedToday && meta.current_hour >= 21);\n\nreturn [{\n  json: {\n    ...meta,\n    synced_today: syncedToday,\n    weekly_sent: weeklySent,\n    run_weekly_report: runWeeklyReport,\n    should_send: shouldRunSync,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -420,
+        0
+      ],
+      "id": "cos-eod-decide",
+      "name": "Evaluate 9PM Catch-Up Gate"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cos-should-send",
+              "leftValue": "={{ $json.should_send }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -180,
+        0
+      ],
+      "id": "cos-eod-if",
+      "name": "Should Run EOD Scan?"
+    },
+    {
+      "parameters": {
+        "resource": "channel",
+        "operation": "getAll",
+        "limit": 1,
+        "filters": {
+          "mine": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        -100,
+        0
+      ],
+      "id": "cos-eod-yt-chan",
+      "name": "YouTube — Fetch Channel Subscribers",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "ytContentOsCred1",
+          "name": "YouTube Content OS"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "video",
+        "operation": "getAll",
+        "limit": 15,
+        "filters": {},
+        "options": {}
+      },
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        -20,
+        0
+      ],
+      "id": "cos-eod-yt-fetch",
+      "name": "YouTube — Fetch My Channel Videos",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "ytContentOsCred1",
+          "name": "YouTube Content OS"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "video",
+        "operation": "get",
+        "videoId": "={{ $json.id?.videoId || $json.id || '' }}",
+        "part": [
+          "snippet",
+          "statistics",
+          "contentDetails"
+        ],
+        "options": {}
+      },
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        110,
+        0
+      ],
+      "id": "cos-eod-yt-stats",
+      "name": "YouTube — Fetch Real Video Statistics",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "ytContentOsCred1",
+          "name": "YouTube Content OS"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://youtubeanalytics.googleapis.com/v2/reports?ids=channel==MINE&startDate=2025-01-01&endDate=' + $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd') + '&metrics=views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,subscribersGained,shares&dimensions=video&maxResults=50&sort=-views' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleOAuth2Api",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        190,
+        0
+      ],
+      "id": "cos-eod-yt-analytics",
+      "name": "YouTube Analytics — Fetch AVD, Watch Time & Subs",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleOAuth2Api": {
+          "id": "ytAnalyticsCred1",
+          "name": "YouTube Analytics OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const NOTION_TOKEN = 'YOUR_NOTION_API_KEY';\nconst ANALYTICS_DB_ID = '42e4772f-bba2-81f2-bab8-d5782ff11485';\nconst UPDATES_DB_ID = '42e4772f-bba2-8149-8b8a-fe211a7f450b';\nconst notionHeaders = {\n  'Authorization': `Bearer ${NOTION_TOKEN}`,\n  'Notion-Version': '2022-06-28',\n  'Content-Type': 'application/json',\n};\nconst meta = $('Evaluate 9PM Catch-Up Gate').first().json;\n\n// 1. Sync any real YouTube videos returned by the YouTube node into Notion DB 1\nconst ytItems = (() => { try { return $('YouTube — Fetch Real Video Statistics').all().map(i => i.json).filter(v => v && !v.error && (v.id?.videoId || (typeof v.id === 'string' && v.snippet))); } catch { return []; } })();\nconst ytaMap = {};\ntry {\n  const ytaResp = $('YouTube Analytics — Fetch AVD, Watch Time & Subs').first().json || {};\n  for (const row of (ytaResp.rows || [])) {\n    // dimensions=video, metrics=views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,subscribersGained,shares\n    const vid = String(row[0] || '');\n    if (vid) {\n      ytaMap[vid] = {\n        views: Number(row[1] || 0),\n        estMin: Number(row[2] || 0),\n        avdSec: Math.round(Number(row[3] || 0)),\n        avdPct: Math.round(Number(row[4] || 0)),\n        subsGained: Number(row[5] || 0),\n        shares: Number(row[6] || 0),\n      };\n    }\n  }\n} catch (e) {}\nlet ytSynced = 0;\nfor (const v of ytItems.slice(0, 15)) {\n  const videoId = typeof v.id === 'string' ? v.id : (v.id?.videoId || '');\n  if (!videoId) continue;\n  const sn = v.snippet || {};\n  const st = v.statistics || {};\n  const title = sn.title || '(Untitled YouTube Video)';\n  const pubStr = (sn.publishedAt || meta.today_date).slice(0, 10);\n  const snapKey = `YouTube:${videoId}`;\n\n  let existingId = null;\n  try {\n    const q = await this.helpers.httpRequest({\n      method: 'POST',\n      url: `https://api.notion.com/v1/databases/${ANALYTICS_DB_ID}/query`,\n      headers: notionHeaders,\n      body: {\n        filter: {\n          and: [\n            { property: 'Platform', select: { equals: 'YouTube' } },\n            { property: 'Video ID / Folder', rich_text: { equals: videoId } },\n          ]\n        },\n        page_size: 1\n      },\n      json: true,\n    });\n    if ((q.results || []).length > 0) existingId = q.results[0].id;\n  } catch (e) {}\n\n  const views = Number(st.viewCount || 0);\n  const likes = Number(st.likeCount || 0);\n  const comments = Number(st.commentCount || 0);\n  // Accurate Short vs Long detection via ISO-8601 duration (<= 180s) or #shorts tag\n  const dur = String(v.contentDetails?.duration || '');\n  const dm = dur.match(/PT(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?/);\n  const durSec = dm ? (Number(dm[1]||0)*3600 + Number(dm[2]||0)*60 + Number(dm[3]||0)) : 0;\n  const isShort = (durSec > 0 && durSec <= 180) || /#shorts/i.test(title + ' ' + (sn.description || ''));\n  const yta = ytaMap[videoId] || null;\n  const avdText = yta && yta.avdSec > 0 ? `${yta.avdSec}s (${yta.avdPct}%)` : '—';\n  const sharesCount = yta ? yta.shares : 0;\n  const subsCount = yta ? yta.subsGained : 0;\n  const propsObj = {\n    'Title': { title: [{ text: { content: title.slice(0, 180) } }] },\n    'Date': { date: { start: meta.today_date } },\n    'Published At': { date: { start: pubStr } },\n    'Platform': { select: { name: 'YouTube' } },\n    'Video ID / Folder': { rich_text: [{ text: { content: videoId } }] },\n    'Format': { select: { name: isShort ? 'Short' : 'Long' } },\n    'Video URL': { url: `https://www.youtube.com/watch?v=${videoId}` },\n    'Views': { number: views },\n    'Impressions': { number: 0 },\n    'CTR %': { number: 0 },\n    'AVD / Retention %': { rich_text: [{ text: { content: avdText } }] },\n    'Engagement': { rich_text: [{ text: { content: `Likes: ${likes} | Comments: ${comments} | Shares: ${sharesCount}` } }] },\n    'Likes': { number: likes },\n    'Comments': { number: comments },\n    'Saves': { number: 0 },\n    'Shares': { number: sharesCount },\n    'Subs Gained': { number: subsCount },\n    'Primary Bottleneck': { select: { name: 'None' } },\n    'AI Diagnosis': { rich_text: [{ text: { content: yta ? 'Synced live from YouTube Data API v3 + YouTube Analytics API.' : 'Synced live from YouTube Data API v3.' } }] },\n    'Snapshot Key': { rich_text: [{ text: { content: snapKey } }] },\n  };\n\n  try {\n    if (existingId) {\n      await this.helpers.httpRequest({\n        method: 'PATCH',\n        url: `https://api.notion.com/v1/pages/${existingId}`,\n        headers: notionHeaders,\n        body: { properties: propsObj },\n        json: true,\n      });\n    } else {\n      await this.helpers.httpRequest({\n        method: 'POST',\n        url: 'https://api.notion.com/v1/pages',\n        headers: notionHeaders,\n        body: { parent: { database_id: ANALYTICS_DB_ID }, properties: propsObj },\n        json: true,\n      });\n    }\n    ytSynced++;\n  } catch (e) {}\n}\n\n// 2. Sync live Instagram Reels / Posts + Followers via Meta Graph API into Notion DB 1\nconst IG_USER_ID = '17841454660219554';\nconst IG_TOKEN = 'YOUR_IG_ACCESS_TOKEN';\nlet igFollowers = 0;\ntry {\n  const igProf = await this.helpers.httpRequest({\n    method: 'GET',\n    url: `https://graph.facebook.com/v22.0/${IG_USER_ID}?fields=followers_count,media_count,username&access_token=${IG_TOKEN}`,\n    json: true,\n  });\n  igFollowers = Number(igProf.followers_count || 0);\n} catch (e) {}\nlet ytSubscribers = 0;\ntry {\n  const ch = $('YouTube — Fetch Channel Subscribers').first().json || {};\n  ytSubscribers = Number(ch.statistics?.subscriberCount || 0);\n} catch (e) {}\n// Persist live YT Subscribers & IG Followers into Supabase content-os-profile\ntry {\n  const SUPA_URL = 'YOUR_SUPABASE_URL';\n  const SUPA_KEY = 'YOUR_SUPABASE_SERVICE_KEY';\n  if (SUPA_URL && SUPA_KEY && (ytSubscribers > 0 || igFollowers > 0)) {\n    const sHdr = { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json' };\n    const cur = await this.helpers.httpRequest({ method: 'GET', url: `${SUPA_URL}/rest/v1/shared_context?channel=eq.content-os-profile&topic=eq.main&order=created_at.desc&limit=1`, headers: sHdr, json: true });\n    if (Array.isArray(cur) && cur.length > 0) {\n      const prof = JSON.parse(cur[0].summary || '{}');\n      if (ytSubscribers > 0) prof.ytSubscribers = ytSubscribers;\n      if (igFollowers > 0) prof.igFollowers = igFollowers;\n      prof.updatedAt = meta.today_date;\n      await this.helpers.httpRequest({ method: 'PATCH', url: `${SUPA_URL}/rest/v1/shared_context?id=eq.${cur[0].id}`, headers: { ...sHdr, 'Prefer': 'return=minimal' }, body: { summary: JSON.stringify(prof) }, json: true });\n    }\n  }\n} catch (e) {}\nlet igSynced = 0;\ntry {\n  const igRes = await this.helpers.httpRequest({\n    method: 'GET',\n    url: `https://graph.facebook.com/v22.0/${IG_USER_ID}/media?fields=id,caption,media_type,media_product_type,timestamp,permalink,like_count,comments_count&limit=15&access_token=${IG_TOKEN}`,\n    json: true,\n  });\n  for (const m of (igRes.data || [])) {\n    const igId = String(m.id || '');\n    if (!igId) continue;\n    const rawCap = String(m.caption || '(Untitled IG Post)').replace(/\\r|\\n/g, ' ').trim();\n    const title = rawCap.slice(0, 140);\n    const pubStr = String(m.timestamp || meta.today_date).slice(0, 10);\n    const fmt = (m.media_product_type === 'REELS' || m.media_type === 'VIDEO') ? 'Reel' : 'Post';\n    const snapKey = `IG:${igId}`;\n\n    let views = 0, reach = 0, saves = 0, shares = 0, avgWatchMs = 0;\n    try {\n      const ins = await this.helpers.httpRequest({\n        method: 'GET',\n        url: `https://graph.facebook.com/v22.0/${igId}/insights?metric=views,reach,saved,shares,ig_reels_avg_watch_time&access_token=${IG_TOKEN}`,\n        json: true,\n      });\n      for (const item of (ins.data || [])) {\n        const val = Number(item.values?.[0]?.value || 0);\n        if (item.name === 'views') views = val;\n        else if (item.name === 'reach') reach = val;\n        else if (item.name === 'saved') saves = val;\n        else if (item.name === 'shares') shares = val;\n        else if (item.name === 'ig_reels_avg_watch_time') avgWatchMs = val;\n      }\n    } catch (e) {}\n    const avgWatchLabel = avgWatchMs > 0 ? `${(avgWatchMs / 1000).toFixed(1)}s avg watch` : '—';\n\n    const likes = Number(m.like_count || 0);\n    const comments = Number(m.comments_count || 0);\n    let existingId = null;\n    try {\n      const q = await this.helpers.httpRequest({\n        method: 'POST',\n        url: `https://api.notion.com/v1/databases/${ANALYTICS_DB_ID}/query`,\n        headers: notionHeaders,\n        body: {\n          filter: {\n            and: [\n              { property: 'Platform', select: { equals: 'IG' } },\n              { property: 'Video ID / Folder', rich_text: { equals: igId } },\n            ]\n          },\n          page_size: 1\n        },\n        json: true,\n      });\n      if ((q.results || []).length > 0) existingId = q.results[0].id;\n    } catch (e) {}\n\n    const igProps = {\n      'Title': { title: [{ text: { content: title } }] },\n      'Date': { date: { start: meta.today_date } },\n      'Published At': { date: { start: pubStr } },\n      'Platform': { select: { name: 'IG' } },\n      'Video ID / Folder': { rich_text: [{ text: { content: igId } }] },\n      'Format': { select: { name: fmt } },\n      'Views': { number: views },\n      'Impressions': { number: reach },\n      'CTR %': { number: 0 },\n      'AVD / Retention %': { rich_text: [{ text: { content: avgWatchLabel } }] },\n      'Engagement': { rich_text: [{ text: { content: `Likes: ${likes} | Saves: ${saves} | Comments: ${comments} | Shares: ${shares}` } }] },\n      'Likes': { number: likes },\n      'Comments': { number: comments },\n      'Saves': { number: saves },\n      'Shares': { number: shares },\n      'Subs Gained': { number: 0 },\n      'Primary Bottleneck': { select: { name: 'None' } },\n      'AI Diagnosis': { rich_text: [{ text: { content: 'Synced live from Instagram Graph API.' } }] },\n      'Snapshot Key': { rich_text: [{ text: { content: snapKey } }] },\n    };\n    if (m.permalink && String(m.permalink).startsWith('http')) {\n      igProps['Video URL'] = { url: String(m.permalink) };\n    }\n    try {\n      if (existingId) {\n        await this.helpers.httpRequest({ method: 'PATCH', url: `https://api.notion.com/v1/pages/${existingId}`, headers: notionHeaders, body: { properties: igProps }, json: true });\n      } else {\n        await this.helpers.httpRequest({ method: 'POST', url: 'https://api.notion.com/v1/pages', headers: notionHeaders, body: { parent: { database_id: ANALYTICS_DB_ID }, properties: igProps }, json: true });\n      }\n      igSynced++;\n    } catch (e) {}\n  }\n} catch (e) {}\n\nlet db1 = [];\nlet db2 = [];\ntry {\n  const r1 = await this.helpers.httpRequest({\n    method: 'POST',\n    url: `https://api.notion.com/v1/databases/${ANALYTICS_DB_ID}/query`,\n    headers: notionHeaders,\n    body: { sorts: [{ property: 'Date', direction: 'descending' }], page_size: 25 },\n    json: true,\n  });\n  db1 = r1.results || [];\n} catch (e) {}\n\ntry {\n  const r2 = await this.helpers.httpRequest({\n    method: 'POST',\n    url: `https://api.notion.com/v1/databases/${UPDATES_DB_ID}/query`,\n    headers: notionHeaders,\n    body: { sorts: [{ property: 'Date', direction: 'descending' }], page_size: 40 },\n    json: true,\n  });\n  db2 = r2.results || [];\n} catch (e) {}\n\nconst txt = (p) => {\n  if (!p) return '';\n  if (p.type === 'title') return (p.title || []).map(x => x.plain_text).join('');\n  if (p.type === 'rich_text') return (p.rich_text || []).map(x => x.plain_text).join('');\n  if (p.type === 'select') return p.select?.name || '';\n  if (p.type === 'date') return p.date?.start || '';\n  if (p.type === 'number') return p.number ?? 0;\n  return '';\n};\n\nconst nowMs = Date.now();\nconst allVideos = db1.map(r => {\n  const p = r.properties || {};\n  const pubStr = txt(p['Published At']) || txt(p['Date']);\n  const ageHours = pubStr ? Math.round((nowMs - new Date(pubStr).getTime()) / 3600000) : 999;\n  const ctr = Number(txt(p['CTR %']) || 0);\n  const avd = String(txt(p['AVD / Retention %']) || '');\n  const eligibleForEngineUpdate = ageHours >= 48 || (ctr > 0 && avd && avd !== '—');\n  return {\n    id: r.id,\n    title: txt(p['Title']),\n    platform: txt(p['Platform']),\n    format: txt(p['Format']),\n    date: txt(p['Date']),\n    published_at: pubStr,\n    age_hours: ageHours,\n    eligible_for_engine_update: eligibleForEngineUpdate,\n    views: Number(txt(p['Views']) || 0),\n    impressions: Number(txt(p['Impressions']) || 0),\n    ctr: ctr,\n    avd: avd,\n    engagement: txt(p['Engagement']),\n    bottleneck: txt(p['Primary Bottleneck']),\n  };\n});\n\nconst eligibleVideos = allVideos.filter(v => v.eligible_for_engine_update);\nconst monitoringVideos = allVideos.filter(v => !v.eligible_for_engine_update);\nconst allExistingUpdates = db2.map(r => ({\n  id: r.id,\n  date: txt(r.properties?.['Date']),\n  status: txt(r.properties?.['Status']),\n  rule: txt(r.properties?.['Proposed Rule']),\n  target_file: txt(r.properties?.['Target File']),\n}));\nconst todayUpdatesCount = allExistingUpdates.filter(u => u.date === meta.today_date).length;\n\nlet apifyIntelText = 'None cached yet';\nlet vidiqIntelText = 'None cached yet';\ntry {\n  const SUPA_URL = 'YOUR_SUPABASE_URL';\n  const SUPA_KEY = 'YOUR_SUPABASE_SERVICE_KEY';\n  if (SUPA_URL && SUPA_KEY) {\n    const sHdr = { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${SUPA_KEY}` };\n    const cRes = await this.helpers.httpRequest({ method: 'GET', url: `${SUPA_URL}/rest/v1/shared_context?channel=eq.content-os-competitors&topic=eq.latest&order=created_at.desc&limit=1`, headers: sHdr, json: true });\n    if (Array.isArray(cRes) && cRes[0]?.summary) apifyIntelText = String(cRes[0].summary).slice(0, 900);\n    const vRes = await this.helpers.httpRequest({ method: 'GET', url: `${SUPA_URL}/rest/v1/shared_context?channel=eq.content-os-vidiq-intel&topic=eq.latest&order=created_at.desc&limit=1`, headers: sHdr, json: true });\n    if (Array.isArray(vRes) && vRes[0]?.summary) vidiqIntelText = String(vRes[0].summary).slice(0, 900);\n  }\n} catch (e) {}\n\nconst weekStartMs = nowMs - (7 * 24 * 3600 * 1000);\nconst thisWeekUpdatesCount = allExistingUpdates.filter(u => u.date && new Date(u.date).getTime() >= weekStartMs).length;\n\nreturn [{\n  json: {\n    today_date: meta.today_date,\n    week_key: meta.week_key,\n    run_weekly_report: Boolean(meta.run_weekly_report),\n    yt_synced: ytSynced,\n    ig_synced: igSynced,\n    total_videos: allVideos.length,\n    eligible_count: eligibleVideos.length,\n    monitoring_count: monitoringVideos.length,\n    today_updates_count: thisWeekUpdatesCount,\n    batch_ready: eligibleVideos.length >= 2,\n    all_videos_json: JSON.stringify(allVideos.slice(0, 25)),\n    eligible_videos_json: JSON.stringify(eligibleVideos.slice(0, 20)),\n    pending_updates_json: JSON.stringify(allExistingUpdates),\n    apify_intel_text: apifyIntelText,\n    vidiq_intel_text: vidiqIntelText,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "id": "cos-eod-fetch",
+      "name": "Fetch Content OS Analytics & Apply 48h Guardrail"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "needsFallback": true,
+        "text": "={{ 'You are the Channel Admin & Growth OS for Harshil\\'s faceless YouTube / IG / X channel (AI, AI Business, Upskilling). Today is Sunday Weekly Review (' + $json.today_date + ' IST, Week ' + $json.week_key + ').\\n\\nWEEKLY SUNDAY ENGINE CADENCE (1x/WEEK):\\n- We run the Recommendation Engine ONCE per week on Sunday so every video gets fair time to gather data.\\n- Only analyze videos in ELIGIBLE_48H_VIDEOS (each >= 48h old).\\n- Check EXISTING_RULES below (Pending, Approved, Synced, Rejected). NEVER repeat the same meaning or idea as an existing rule.\\n- Return AT MOST 1 to 2 truly high-conviction, data-backed Engine Updates for this week (or 0 if no clear pattern exists yet).\\n\\nFORMATTING RULES FOR SLACK:\\n- Use single asterisks *bold* and clean bullets ONLY. NEVER use double asterisks ** or markdown # headers.\\n- Do NOT list every video title in the report — keep it crisp and executive: Platform Totals, #1 Top Performer, #1 Bottleneck, and Weekly Focus.\\n\\nReturn ONLY valid JSON with keys:\\n1. slack_briefing: crisp Weekly Content OS Report for Slack (week ' + $json.week_key + ').\\n2. proposed_updates: array of 0 to 2 objects, each with target_file (one of: channel-strategy.md, viral-script-pod/SKILL.md, channel-video-edit/SKILL.md), target_section, proposed_rule, reason.\\n\\nALL_VIDEOS: ' + $json.all_videos_json + '\\nELIGIBLE_48H_VIDEOS: ' + $json.eligible_videos_json + '\\nAPIFY_COMPETITOR_BENCHMARKS: ' + ($json.apify_intel_text || 'None') + '\\nVIDIQ_OUTLIERS_AND_KEYWORDS: ' + ($json.vidiq_intel_text || 'None') + '\\nEXISTING_RULES (DO NOT REPEAT): ' + $json.pending_updates_json }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        360,
+        0
+      ],
+      "id": "cos-eod-llm",
+      "name": "Gemini — Diagnose Bottlenecks & Propose Rules",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        280,
+        240
+      ],
+      "id": "cos-eod-gemini",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "D3Rf6xXn3uTUuaKr",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "nvidia/nemotron-3.5-lightning-30b-a3b"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        240
+      ],
+      "id": "cos-eod-nvidia",
+      "name": "NVIDIA NIM Fallback Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "nvidiaNimCred001",
+          "name": "NVIDIA NIM API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const NOTION_TOKEN = 'YOUR_NOTION_API_KEY';\nconst UPDATES_DB_ID = '42e4772f-bba2-8149-8b8a-fe211a7f450b';\nconst notionHeaders = {\n  'Authorization': `Bearer ${NOTION_TOKEN}`,\n  'Notion-Version': '2022-06-28',\n  'Content-Type': 'application/json',\n};\nconst ctx = $('Fetch Content OS Analytics & Apply 48h Guardrail').first().json;\nconst raw = String($input.first().json.text || '').trim();\n\nlet parsed = null;\ntry {\n  const cleaned = raw.replace(/^```json\\s*/i, '').replace(/```\\s*$/, '').trim();\n  const s = cleaned.indexOf('{');\n  const e = cleaned.lastIndexOf('}');\n  parsed = JSON.parse(s !== -1 && e > s ? cleaned.slice(s, e + 1) : cleaned);\n} catch (e) {\n  parsed = { slack_briefing: raw || `Weekly Content OS Report (${ctx.week_key}) completed.`, proposed_updates: [] };\n}\n\nconst createdUpdates = [];\nconst allowedTargets = ['channel-strategy.md', 'viral-script-pod/SKILL.md', 'channel-video-edit/SKILL.md'];\nconst existingList = (() => { try { return JSON.parse(ctx.pending_updates_json || '[]'); } catch { return []; } })();\nconst stopWords = new Set(['for','all','new','the','and','with','that','this','from','your','into','when','have','more','make','ensure','focus','first','about','video','videos','shorts','reels','content']);\nconst tokenize = (s) => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9\\s]/g, ' ').split(/\\s+/).filter(w => w.length > 3 && !stopWords.has(w)));\nconst isSemanticallyRepeated = (candidate, existingRules) => {\n  const cSet = tokenize(candidate);\n  if (cSet.size === 0) return true;\n  for (const ex of existingRules) {\n    const eSet = tokenize(ex);\n    if (eSet.size === 0) continue;\n    let inter = 0;\n    for (const w of cSet) if (eSet.has(w)) inter++;\n    const union = cSet.size + eSet.size - inter;\n    if (union > 0 && (inter / union) >= 0.35) return true;\n  }\n  return false;\n};\nconst existingRuleTexts = existingList.map(u => u.rule || '');\nconst remainingWeeklyQuota = Math.max(0, 2 - Number(ctx.today_updates_count || 0));\n\n// Weekly Sunday Cadence: up to 2 distinct updates per week once videos have fair data (>=48h)\nif (Number(ctx.eligible_count || 0) >= 2 && remainingWeeklyQuota > 0 && Array.isArray(parsed.proposed_updates)) {\n  for (const upd of parsed.proposed_updates) {\n    if (createdUpdates.length >= remainingWeeklyQuota) break;\n    if (!upd.proposed_rule || !allowedTargets.includes(upd.target_file)) continue;\n    if (isSemanticallyRepeated(upd.proposed_rule, existingRuleTexts)) continue;\n    existingRuleTexts.push(upd.proposed_rule);\n    const props = {\n      'Proposed Rule': { title: [{ text: { content: String(upd.proposed_rule).slice(0, 1900) } }] },\n      'Date': { date: { start: ctx.today_date } },\n      'Target File': { select: { name: upd.target_file } },\n      'Target Section': { rich_text: [{ text: { content: String(upd.target_section || (upd.target_file === 'channel-strategy.md' ? 'CEO-Approved Engine Updates Log' : 'House rules')) } }] },\n      'Reason (Data Evidence)': { rich_text: [{ text: { content: String(upd.reason || 'Weekly Sunday Engine Review (48h+ finalized analytics).') } }] },\n      'Status': { select: { name: 'Pending CEO Approval' } },\n    };\n    try {\n      const p = await this.helpers.httpRequest({\n        method: 'POST',\n        url: 'https://api.notion.com/v1/pages',\n        headers: notionHeaders,\n        body: { parent: { database_id: UPDATES_DB_ID }, properties: props },\n        json: true,\n      });\n      createdUpdates.push({ id: p.id, rule: upd.proposed_rule, target_file: upd.target_file });\n    } catch (e) {}\n  }\n}\n\nlet slackMsg = String(parsed.slack_briefing || `Weekly Content OS Report (${ctx.week_key})`).replace(/\\*\\*([^*]+)\\*\\*/g, '*$1*');\nif (createdUpdates.length > 0) {\n  slackMsg += '\\n\\n⚙️ *Weekly Sunday Engine Updates (Pending CEO Approval):*\\n' +\n    createdUpdates.map(u => `• *[${u.target_file}]* ${u.rule}\\n  ↳ Reply \\`approve ${u.id}\\` or \\`reject ${u.id}\\` (or review on Content OS Dashboard)`).join('\\n');\n}\n\nreturn [{\n  json: {\n    today_date: ctx.today_date,\n    week_key: ctx.week_key,\n    slack_message: slackMsg.slice(0, 3600),\n    created_updates_count: createdUpdates.length,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        0
+      ],
+      "id": "cos-eod-queue",
+      "name": "Queue Proposed Updates in Notion DB 2"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "action_audit_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "workflow_name",
+              "fieldValue": "Content OS - Sync & Weekly Sunday Engine"
+            },
+            {
+              "fieldId": "action_type",
+              "fieldValue": "content_os_weekly_sent"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "success"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ 'Weekly Content OS Report sent for ' + $json.week_key + ' (' + $json.today_date + ', new updates: ' + $json.created_updates_count + ')' }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        900,
+        0
+      ],
+      "id": "cos-eod-audit",
+      "name": "Supabase — Mark EOD Sent Today",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "supabaseApi": {
+          "id": "CH2DSd62gylCFrSX",
+          "name": "Supabase Personal AI OS"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0CQ0QN78HJ",
+          "mode": "list",
+          "cachedResultName": "content-os"
+        },
+        "text": "={{ $('Queue Proposed Updates in Notion DB 2').first().json.slack_message }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        1160,
+        0
+      ],
+      "id": "cos-eod-slack",
+      "name": "Slack — Post EOD Content OS Briefing",
+      "credentials": {
+        "slackApi": {
+          "id": "Gd1CqWPy9DavkdrJ",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cos-is-weekly",
+              "leftValue": "={{ $json.run_weekly_report }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        310,
+        0
+      ],
+      "id": "cos-eod-if-weekly",
+      "name": "Is Sunday Weekly Report?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $input.first().json;\nconst SUPA_URL = 'YOUR_SUPABASE_URL';\nconst SUPA_KEY = 'YOUR_SUPABASE_SERVICE_KEY';\ntry {\n  await this.helpers.httpRequest({\n    method: 'POST',\n    url: `${SUPA_URL}/rest/v1/action_audit_log`,\n    headers: { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },\n    body: {\n      workflow_name: 'Content OS - Sync & Weekly Sunday Engine',\n      action_type: 'content_os_sync_done',\n      status: 'success',\n      details: `Silent sync completed for ${ctx.today_date} (YT: ${ctx.yt_synced}, IG: ${ctx.ig_synced})`,\n    },\n    json: true,\n  });\n} catch (e) {}\nreturn [{ json: { ok: true, mode: 'silent_sync', today_date: ctx.today_date, yt_synced: ctx.yt_synced, ig_synced: ctx.ig_synced } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        220
+      ],
+      "id": "cos-eod-log-sync",
+      "name": "Log Silent Analytics Sync"
+    }
+  ],
+  "connections": {
+    "Every 5 Mins — 9PM IST Catch-Up Trigger": {
+      "main": [
+        [
+          {
+            "node": "Compute IST Date & 9PM Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Manual EOD Scan": {
+      "main": [
+        [
+          {
+            "node": "Compute IST Date & 9PM Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute IST Date & 9PM Gate": {
+      "main": [
+        [
+          {
+            "node": "Supabase — Check If EOD Sent Today",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase — Check If EOD Sent Today": {
+      "main": [
+        [
+          {
+            "node": "Evaluate 9PM Catch-Up Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate 9PM Catch-Up Gate": {
+      "main": [
+        [
+          {
+            "node": "Should Run EOD Scan?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Run EOD Scan?": {
+      "main": [
+        [
+          {
+            "node": "YouTube — Fetch Channel Subscribers",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "YouTube — Fetch Channel Subscribers": {
+      "main": [
+        [
+          {
+            "node": "YouTube — Fetch My Channel Videos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YouTube — Fetch My Channel Videos": {
+      "main": [
+        [
+          {
+            "node": "YouTube — Fetch Real Video Statistics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YouTube — Fetch Real Video Statistics": {
+      "main": [
+        [
+          {
+            "node": "YouTube Analytics — Fetch AVD, Watch Time & Subs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YouTube Analytics — Fetch AVD, Watch Time & Subs": {
+      "main": [
+        [
+          {
+            "node": "Fetch Content OS Analytics & Apply 48h Guardrail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Content OS Analytics & Apply 48h Guardrail": {
+      "main": [
+        [
+          {
+            "node": "Is Sunday Weekly Report?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini — Diagnose Bottlenecks & Propose Rules",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVIDIA NIM Fallback Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini — Diagnose Bottlenecks & Propose Rules",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Gemini — Diagnose Bottlenecks & Propose Rules": {
+      "main": [
+        [
+          {
+            "node": "Queue Proposed Updates in Notion DB 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue Proposed Updates in Notion DB 2": {
+      "main": [
+        [
+          {
+            "node": "Supabase — Mark EOD Sent Today",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase — Mark EOD Sent Today": {
+      "main": [
+        [
+          {
+            "node": "Slack — Post EOD Content OS Briefing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Sunday Weekly Report?": {
+      "main": [
+        [
+          {
+            "node": "Gemini — Diagnose Bottlenecks & Propose Rules",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Silent Analytics Sync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
+  },
+  "staticData": {
+    "node:Every 5 Mins — 9PM IST Catch-Up Trigger": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "578a386a-ee6c-48af-aff9-80aa44c158ce",
+  "activeVersionId": "578a386a-ee6c-48af-aff9-80aa44c158ce",
+  "versionCounter": 14,
+  "triggerCount": 2,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-12-06T06:26:09.351Z",
+      "createdAt": "2026-12-06T06:26:09.351Z",
+      "role": "workflow:owner",
+      "workflowId": "cosEodScan000001",
+      "projectId": "p5Pk6LQgmM2i9qon",
+      "project": {
+        "updatedAt": "2026-09-07T12:47:35.517Z",
+        "createdAt": "2026-09-07T12:46:27.571Z",
+        "id": "p5Pk6LQgmM2i9qon",
+        "name": "Harshil Patel <harshilpatel1876@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "40275763-a8aa-492f-9625-45be64285f29"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

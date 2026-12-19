@@ -1,5 +1,11 @@
 {
-  "name": "Personal Agent V2 - Daily 8AM Intelligence & Email Briefing",
+  "updatedAt": "2026-12-02T12:42:04.000Z",
+  "createdAt": "2026-11-30T19:21:11.996Z",
+  "id": "paV2DailyBrief01",
+  "name": "Personal Agent V2 - Daily AI & Tech News Briefing",
+  "description": null,
+  "active": true,
+  "isArchived": false,
   "nodes": [
     {
       "parameters": {
@@ -7,7 +13,7 @@
           "interval": [
             {
               "field": "minutes",
-              "minutesInterval": 30
+              "minutesInterval": 5
             }
           ]
         }
@@ -19,7 +25,7 @@
         -100
       ],
       "id": "daily-schedule-trigger",
-      "name": "Every 30 Mins \u2014 8AM Catch-Up Trigger"
+      "name": "Every 5 Mins — 8AM Catch-Up Trigger"
     },
     {
       "parameters": {
@@ -35,12 +41,12 @@
         120
       ],
       "id": "daily-webhook-trigger",
-      "name": "Webhook \u2014 Manual / On-Demand Briefing",
+      "name": "Webhook — Manual / On-Demand Briefing",
       "webhookId": "d8a1c3f0-9b24-4a51-b9e1-77a012340001"
     },
     {
       "parameters": {
-        "jsCode": "const nowIST = $now.setZone('Asia/Kolkata');\nconst todayDate = nowIST.toFormat('yyyy-MM-dd');\nconst currentHour = Number(nowIST.toFormat('H'));\nconst input = $input.first().json || {};\nconst force = Boolean(input.body?.force || input.force || false);\n\nreturn [{\n  json: {\n    today_date: todayDate,\n    current_hour: currentHour,\n    runtime_now: nowIST.toISO(),\n    force: force,\n  }\n}];"
+        "jsCode": "const nowIST = $now.setZone('Asia/Kolkata');\nconst todayDate = nowIST.toFormat('yyyy-MM-dd');\nconst currentHour = Number(nowIST.toFormat('H'));\nconst input = $input.first().json || {};\nconst body = input.body || input || {};\nconst force = Boolean(body.force || false);\nconst forceDays = Number(body.days || 0);\n\nreturn [{\n  json: {\n    today_date: todayDate,\n    current_hour: currentHour,\n    runtime_now: nowIST.toISO(),\n    force,\n    force_days: forceDays,\n  }\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -64,12 +70,18 @@
         0
       ],
       "id": "daily-check-supabase",
-      "name": "Supabase \u2014 Check If Sent Today",
-      "alwaysOutputData": true
+      "name": "Supabase — Check If Sent Today",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "CH2DSd62gylCFrSX",
+          "name": "Supabase Personal AI OS"
+        }
+      }
     },
     {
       "parameters": {
-        "jsCode": "const meta = $('Compute IST Date & Hour').first().json;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.briefing_date);\nconst alreadySent = rows.some(r => String(r.briefing_date).startsWith(meta.today_date));\nconst shouldSend = meta.force || (!alreadySent && meta.current_hour >= 8);\n\nreturn [{\n  json: {\n    ...meta,\n    already_sent: alreadySent,\n    should_send: shouldSend,\n  }\n}];"
+        "jsCode": "const meta = $('Compute IST Date & Hour').first().json;\nconst SUPA_URL = 'YOUR_SUPABASE_URL';\nconst SUPA_KEY = 'YOUR_SUPABASE_SERVICE_KEY';\nconst sHdr = { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${SUPA_KEY}` };\n\nlet rows = [];\ntry {\n  rows = await this.helpers.httpRequest({\n    method: 'GET',\n    url: `${SUPA_URL}/rest/v1/daily_briefings?select=briefing_date&order=briefing_date.desc&limit=15`,\n    headers: sHdr,\n    json: true,\n  });\n} catch (e) {\n  rows = [];\n}\n\nconst sentDates = new Set(\n  (Array.isArray(rows) ? rows : [])\n    .map(r => String(r.briefing_date || '').slice(0, 10))\n    .filter(Boolean)\n);\n\nconst nowIST = $now.setZone('Asia/Kolkata');\nconst candidateDates = [];\n\nif (meta.force) {\n  const count = Math.min(4, Math.max(1, meta.force_days || 1));\n  for (let i = count - 1; i >= 0; i--) {\n    candidateDates.push(nowIST.minus({ days: i }).toFormat('yyyy-MM-dd'));\n  }\n} else {\n  // Check up to the last 4 days for any missed days (e.g. when Docker was off for 3-4 days)\n  for (let i = 3; i >= 0; i--) {\n    const dStr = nowIST.minus({ days: i }).toFormat('yyyy-MM-dd');\n    if (i === 0 && meta.current_hour < 8) continue; // Wait until 8 AM IST for today's briefing\n    if (!sentDates.has(dStr)) {\n      candidateDates.push(dStr);\n    }\n  }\n}\n\nif (candidateDates.length === 0) {\n  return [{ json: { ...meta, should_send: false, missed_days: 0 } }];\n}\n\nreturn candidateDates.map((dStr, idx) => {\n  const dt = DateTime.fromISO(dStr, { zone: 'Asia/Kolkata' });\n  const nextDate = dt.plus({ days: 1 }).toFormat('yyyy-MM-dd');\n  const prevDate = dt.minus({ days: 1 }).toFormat('yyyy-MM-dd');\n  return {\n    json: {\n      ...meta,\n      target_date: dStr,\n      prev_date: prevDate,\n      next_date: nextDate,\n      is_today: dStr === meta.today_date,\n      is_catchup: dStr !== meta.today_date,\n      catchup_index: idx + 1,\n      catchup_total: candidateDates.length,\n      should_send: true,\n    }\n  };\n});"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -116,7 +128,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const meta = $('Evaluate Catch-Up Gate').first().json;\n\nasync function fetchRssTitles(url, label, limit = 5) {\n  try {\n    const res = await fetch(url, {\n      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PersonalAIOS/2.0)' },\n      signal: AbortSignal.timeout(9000),\n    });\n    if (!res.ok) return [];\n    const xml = await res.text();\n    const items = [];\n    const regex = /<(?:item|entry)[\\s\\S]*?<title[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/title>[\\s\\S]*?<\\/(?:item|entry)>/gi;\n    let m;\n    while ((m = regex.exec(xml)) !== null && items.length < limit) {\n      const title = m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\").replace(/<[^>]+>/g, '').trim();\n      if (title && !title.toLowerCase().startsWith('google news')) {\n        items.push(`[${label}] ${title}`);\n      }\n    }\n    return items;\n  } catch (e) {\n    return [];\n  }\n}\n\nasync function fetchHN(limit = 6) {\n  try {\n    const res = await fetch('https://hacker-news.firebaseio.com/v0/topstories.json', { signal: AbortSignal.timeout(8000) });\n    if (!res.ok) return [];\n    const ids = (await res.json()).slice(0, 12);\n    const stories = await Promise.all(ids.map(async id => {\n      try {\n        const s = await fetch(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { signal: AbortSignal.timeout(6000) });\n        return s.ok ? await s.json() : null;\n      } catch { return null; }\n    }));\n    return stories.filter(s => s && s.title).slice(0, limit).map(s => `[HackerNews] ${s.title}`);\n  } catch (e) {\n    return [];\n  }\n}\n\nconst [\n  bizIndia,\n  bizWorld,\n  geoWorld,\n  aiWeb,\n  redditLlama,\n  redditArt,\n  ytFireship,\n  yt2Min,\n  mediumAi,\n  hnStories,\n] = await Promise.all([\n  fetchRssTitles('https://news.google.com/rss/search?q=India+business+economy+when:1d&hl=en-IN&gl=IN&ceid=IN:en', 'Web/India-Biz', 5),\n  fetchRssTitles('https://news.google.com/rss/search?q=global+business+markets+when:1d&hl=en-IN&gl=IN&ceid=IN:en', 'Web/Global-Biz', 5),\n  fetchRssTitles('https://news.google.com/rss/search?q=geopolitics+India+world+when:1d&hl=en-IN&gl=IN&ceid=IN:en', 'Web/Geopolitics', 5),\n  fetchRssTitles('https://news.google.com/rss/search?q=AI+artificial+intelligence+technology+when:1d&hl=en-IN&gl=IN&ceid=IN:en', 'Web/AI-Tech', 5),\n  fetchRssTitles('https://www.reddit.com/r/LocalLLaMA/top/.rss?t=day', 'Reddit/LocalLLaMA', 5),\n  fetchRssTitles('https://www.reddit.com/r/artificial/top/.rss?t=day', 'Reddit/artificial', 5),\n  fetchRssTitles('https://www.youtube.com/feeds/videos.xml?channel_id=UCsBjURrPoezykLs9EqgamOA', 'YouTube/Fireship', 2),\n  fetchRssTitles('https://www.youtube.com/feeds/videos.xml?channel_id=UCbfYPyITQ-7l4upoX8nvctg', 'YouTube/TwoMinutePapers', 2),\n  fetchRssTitles('https://medium.com/feed/tag/artificial-intelligence', 'Medium/AI', 4),\n  fetchHN(6),\n]);\n\nconst aiTechItems = [...redditLlama, ...redditArt, ...hnStories, ...ytFireship, ...yt2Min, ...mediumAi, ...aiWeb];\nconst bizGeoItems = [...bizIndia, ...bizWorld, ...geoWorld];\n\nreturn [{\n  json: {\n    today_date: meta.today_date,\n    runtime_now: meta.runtime_now,\n    ai_tech_raw: aiTechItems.join('\\n') || 'No AI/Tech feed items fetched.',\n    biz_geo_raw: bizGeoItems.join('\\n') || 'No Business/Geopolitics feed items fetched.',\n  }\n}];"
+        "jsCode": "const items = $input.all().map(i => i.json);\nconst self = this;\n\nasync function fetchRss(url, label, limit = 6) {\n  try {\n    const xml = await self.helpers.httpRequest({\n      method: 'GET',\n      url,\n      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PersonalAIOS/2.1)' },\n      timeout: 10000,\n      returnFullResponse: false,\n    });\n    const text = typeof xml === 'string' ? xml : JSON.stringify(xml || '');\n    const out = [];\n    const regex = /<(?:item|entry)[\\s\\S]*?<title[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/title>[\\s\\S]*?<\\/(?:item|entry)>/gi;\n    let m;\n    while ((m = regex.exec(text)) !== null && out.length < limit) {\n      const title = m[1]\n        .replace(/&amp;/g, '&')\n        .replace(/&quot;/g, '\"')\n        .replace(/&#39;/g, \"'\")\n        .replace(/&lt;/g, '<')\n        .replace(/&gt;/g, '>')\n        .replace(/<[^>]+>/g, '')\n        .replace(/\\s+/g, ' ')\n        .trim();\n      if (title && !title.toLowerCase().startsWith('google news')) {\n        out.push(`[${label}] ${title}`);\n      }\n    }\n    return out;\n  } catch (e) {\n    return [];\n  }\n}\n\nasync function fetchHN(limit = 10) {\n  try {\n    const ids = await self.helpers.httpRequest({\n      method: 'GET',\n      url: 'https://hacker-news.firebaseio.com/v0/topstories.json',\n      timeout: 8000,\n      json: true,\n    });\n    const slice = (Array.isArray(ids) ? ids : []).slice(0, 14);\n    const stories = await Promise.all(slice.map(async id => {\n      try {\n        return await self.helpers.httpRequest({\n          method: 'GET',\n          url: `https://hacker-news.firebaseio.com/v0/item/${id}.json`,\n          timeout: 6000,\n          json: true,\n        });\n      } catch {\n        return null;\n      }\n    }));\n    return stories\n      .filter(s => s && s.title)\n      .slice(0, limit)\n      .map(s => `[HackerNews] ${s.title}`);\n  } catch (e) {\n    return [];\n  }\n}\n\n// Fetch live cross-medium feeds once (Reddit, HN, Tech Publications, YouTube, Medium)\nconst [\n  redditLlama,\n  redditArt,\n  redditML,\n  redditTech,\n  tcAi,\n  vergeAi,\n  arsTech,\n  mitTech,\n  hfBlog,\n  ytFireship,\n  yt2Min,\n  mediumAi,\n  hnStories,\n] = await Promise.all([\n  fetchRss('https://www.reddit.com/r/LocalLLaMA/top/.rss?t=week', 'Reddit/LocalLLaMA', 6),\n  fetchRss('https://www.reddit.com/r/artificial/top/.rss?t=week', 'Reddit/artificial', 6),\n  fetchRss('https://www.reddit.com/r/MachineLearning/top/.rss?t=week', 'Reddit/ML', 5),\n  fetchRss('https://www.reddit.com/r/technology/top/.rss?t=day', 'Reddit/Tech', 5),\n  fetchRss('https://techcrunch.com/category/artificial-intelligence/feed/', 'TechCrunch/AI', 6),\n  fetchRss('https://www.theverge.com/rss/ai-artificial-intelligence/index.xml', 'TheVerge/AI', 5),\n  fetchRss('https://feeds.arstechnica.com/arstechnica/technology-lab', 'ArsTechnica', 5),\n  fetchRss('https://www.technologyreview.com/feed/', 'MITTechReview', 4),\n  fetchRss('https://huggingface.co/blog/feed.xml', 'HuggingFace', 4),\n  fetchRss('https://www.youtube.com/feeds/videos.xml?channel_id=UCsBjURrPoezykLs9EqgamOA', 'YouTube/Fireship', 3),\n  fetchRss('https://www.youtube.com/feeds/videos.xml?channel_id=UCbfYPyITQ-7l4upoX8nvctg', 'YouTube/TwoMinutePapers', 3),\n  fetchRss('https://medium.com/feed/tag/artificial-intelligence', 'Medium/AI', 5),\n  fetchHN(10),\n]);\n\nconst results = [];\nfor (const meta of items) {\n  const dStr = meta.target_date;\n  const prevStr = meta.prev_date;\n  const nextStr = meta.next_date;\n  const q1 = encodeURIComponent(`(AI OR \"artificial intelligence\" OR OpenAI OR Anthropic OR Gemini OR Claude OR NVIDIA) after:${prevStr} before:${nextStr}`);\n  const q2 = encodeURIComponent(`(technology OR \"open source\" OR \"AI tools\" OR \"AI agents\" OR robotics OR semiconductor OR startup) after:${prevStr} before:${nextStr}`);\n  const q3 = encodeURIComponent(`(programming OR \"developer tools\" OR LLM OR \"machine learning\" OR automation) after:${prevStr} before:${nextStr}`);\n\n  const [gAi, gTech, gDev] = await Promise.all([\n    fetchRss(`https://news.google.com/rss/search?q=${q1}&hl=en-IN&gl=IN&ceid=IN:en`, 'GoogleNews/AI', 8),\n    fetchRss(`https://news.google.com/rss/search?q=${q2}&hl=en-IN&gl=IN&ceid=IN:en`, 'GoogleNews/Tech', 8),\n    fetchRss(`https://news.google.com/rss/search?q=${q3}&hl=en-IN&gl=IN&ceid=IN:en`, 'GoogleNews/Dev-AI', 6),\n  ]);\n\n  const combined = meta.is_today\n    ? [...gAi, ...gTech, ...gDev, ...tcAi, ...vergeAi, ...arsTech, ...mitTech, ...hfBlog, ...redditLlama, ...redditArt, ...redditML, ...redditTech, ...hnStories, ...ytFireship, ...yt2Min, ...mediumAi]\n    : [...gAi, ...gTech, ...gDev, ...tcAi.slice(0, 3), ...vergeAi.slice(0, 3), ...redditLlama.slice(0, 3), ...hnStories.slice(0, 4)];\n\n  results.push({\n    json: {\n      ...meta,\n      ai_tech_raw: combined.join('\\n') || 'No AI/Tech feed items fetched.',\n      feed_count: combined.length,\n    }\n  });\n}\n\nreturn results;"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -143,13 +155,20 @@
         0
       ],
       "id": "daily-fetch-gmail",
-      "name": "Gmail \u2014 Fetch Yesterday & Today Emails",
+      "name": "Gmail — Fetch Yesterday & Today Emails",
       "alwaysOutputData": true,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "1ErbUmZyciLuezFU",
+          "name": "Gmail account"
+        }
+      },
+      "executeOnce": true
     },
     {
       "parameters": {
-        "jsCode": "const feeds = $('Fetch Multi-Platform News Feeds').first().json;\nconst rawItems = $input.all().map(i => i.json);\nconst gmailErr = rawItems.find(e => e && e.error);\nconst emails = rawItems.filter(e => e && !e.error && (e.id || e.subject || e.snippet));\n\nconst emailLines = emails.slice(0, 12).map(e => {\n  const from = e.From || e.from || (e.headers && e.headers.from) || 'Unknown';\n  const subj = e.Subject || e.subject || (e.headers && e.headers.subject) || '(No Subject)';\n  const snip = (e.snippet || '').slice(0, 180);\n  return `- From: ${from} | Subject: ${subj} | Snippet: ${snip}`;\n});\n\nlet emailsRaw = 'No important emails found in the last 48 hours.';\nif (emailLines.length) {\n  emailsRaw = emailLines.join('\\n');\n} else if (gmailErr) {\n  emailsRaw = 'Gmail OAuth credential needs reconnect in n8n (Credentials -> Gmail account -> Reconnect) to include your inbox digest.';\n}\n\nreturn [{\n  json: {\n    today_date: feeds.today_date,\n    runtime_now: feeds.runtime_now,\n    ai_tech_raw: feeds.ai_tech_raw,\n    biz_geo_raw: feeds.biz_geo_raw,\n    emails_raw: emailsRaw,\n  }\n}];"
+        "jsCode": "const feedItems = $('Fetch Multi-Platform News Feeds').all().map(i => i.json);\nconst rawItems = $input.all().map(i => i.json);\nconst gmailErr = rawItems.find(e => e && e.error);\nconst emails = rawItems.filter(e => e && !e.error && (e.id || e.subject || e.snippet));\n\nconst emailLines = emails.slice(0, 10).map(e => {\n  const from = e.From || e.from || (e.headers && e.headers.from) || 'Unknown';\n  const subj = e.Subject || e.subject || (e.headers && e.headers.subject) || '(No Subject)';\n  const snip = (e.snippet || '').slice(0, 160);\n  return `- From: ${from} | Subject: ${subj} | Snippet: ${snip}`;\n});\n\nlet emailsRaw = 'No urgent emails.';\nif (emailLines.length) {\n  emailsRaw = emailLines.join('\\n');\n} else if (gmailErr) {\n  emailsRaw = 'Gmail OAuth credential needs reconnect in n8n to include inbox digest.';\n}\n\nreturn feedItems.map(f => ({\n  json: {\n    ...f,\n    emails_raw: f.is_today ? emailsRaw : 'Omitted on past catch-up day.',\n  }\n}));"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -163,7 +182,8 @@
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{ 'You are Harshil\\'s executive intelligence analyst. Today is ' + $json.today_date + ' (IST).\\nWrite a crisp, high-signal Slack Morning Briefing (under 3,200 characters total, using Slack *bold* and bullet points, NO markdown # headers).\\n\\nStructure it in EXACTLY these 3 sections:\\n\ud83c\udf05 *Good Morning Harshil \u2014 Daily Briefing (' + $json.today_date + ')*\\n\\n\ud83e\udd16 *AI & Technology Pulse (Reddit \u00b7 HN \u00b7 YouTube \u00b7 Medium \u00b7 Web)*\\n- Pick the top 5\u20136 genuinely important AI/Tech developments from yesterday/today. Tag each bullet with its source platform.\\n\\n\ud83c\udf0d *Business & Geopolitics (India & World)*\\n- Pick the top 4\u20135 important India + Global business & geopolitics headlines.\\n\\n\ud83d\udce7 *Important Emails (Yesterday & Today)*\\n- Summarize only genuinely important/actionable emails (ignore newsletters/OTP/automated spam). If none are urgent, say so in one line.\\n\\n--- RAW AI & TECH FEEDS ---\\n' + $json.ai_tech_raw + '\\n\\n--- RAW BUSINESS & GEOPOLITICS FEEDS ---\\n' + $json.biz_geo_raw + '\\n\\n--- RAW RECENT EMAILS ---\\n' + $json.emails_raw }}"
+        "text": "={{ 'You are Harshil\\'s AI & Technology Intelligence Analyst. This digest is for date: ' + $json.target_date + ' (IST)' + ($json.is_catchup ? ' [Catch-Up Day ' + $json.catchup_index + '/' + $json.catchup_total + ']' : '') + '.\\n\\nSTRICT SCOPE: Include ONLY AI, Technology, Software, Developer Tools, Chips/Hardware, Robotics, and Tech Startups. Completely EXCLUDE geopolitics, politics, war, and general non-tech business/stock market news.\\nFORMATTING: Under 3,500 characters. Use Slack single-asterisk *bold* and clean bullets. NEVER use double asterisks ** or markdown # headers. Tag every bullet with its source (e.g. [TechCrunch], [Reddit/LocalLLaMA], [HackerNews], [YouTube], [GoogleNews], [ArsTechnica]).\\n\\nStructure it in EXACTLY these sections:\\n🤖 *AI & Tech Daily News — ' + $json.target_date + ($json.is_catchup ? ' (Missed Day Catch-Up)' : '') + '*\\n\\n🔥 *Top News (Major AI & Tech Breakthroughs)*\\n- 4 to 5 biggest, highest-impact AI/Tech stories from all mediums.\\n\\n⚡ *Medium News (Notable Launches, Tools & Updates)*\\n- 5 to 6 solid product launches, open-source releases, developer tools, YouTube/Reddit/HN discussions.\\n\\n📌 *Small News (Quick Bites, Research & Signals)*\\n- 5 to 6 smaller updates, research papers, minor tools, and emerging tech signals worth tracking.\\n' + ($json.is_today ? '\\n📧 *Important Emails (Brief)*\\n- Only genuinely urgent/actionable emails in 1-3 short bullets (ignore promos/digests/job alerts). If none, write one short line.\\n' : '') + '\\n--- RAW MULTI-PLATFORM AI & TECH FEEDS (' + $json.feed_count + ' items) ---\\n' + $json.ai_tech_raw + ($json.is_today ? '\\n\\n--- RAW RECENT EMAILS ---\\n' + $json.emails_raw : '') }}",
+        "needsFallback": true
       },
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
@@ -172,7 +192,7 @@
         0
       ],
       "id": "daily-gemini-chain",
-      "name": "Gemini \u2014 Synthesize Daily Briefing",
+      "name": "Gemini — Synthesize Daily Briefing",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000
@@ -189,7 +209,13 @@
         240
       ],
       "id": "daily-gemini-model",
-      "name": "Google Gemini Chat Model"
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "D3Rf6xXn3uTUuaKr",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
     },
     {
       "parameters": {
@@ -199,15 +225,15 @@
           "fieldValues": [
             {
               "fieldId": "briefing_date",
-              "fieldValue": "={{ $('Combine News & Emails for Gemini').first().json.today_date }}"
+              "fieldValue": "={{ $('Combine News & Emails for Gemini').item.json.target_date }}"
             },
             {
               "fieldId": "news_summary",
-              "fieldValue": "={{ $json.text }}"
+              "fieldValue": "={{ String($json.text || '').replace(/\\*\\*([^*]+)\\*\\*/g, '*$1*') }}"
             },
             {
               "fieldId": "email_summary",
-              "fieldValue": "={{ $('Combine News & Emails for Gemini').first().json.emails_raw.slice(0, 1500) }}"
+              "fieldValue": "={{ String($('Combine News & Emails for Gemini').item.json.emails_raw || '').slice(0, 1500) }}"
             },
             {
               "fieldId": "slack_channel",
@@ -223,8 +249,14 @@
         0
       ],
       "id": "daily-save-supabase",
-      "name": "Supabase \u2014 Archive Daily Briefing",
-      "onError": "continueRegularOutput"
+      "name": "Supabase — Archive Daily Briefing",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "supabaseApi": {
+          "id": "CH2DSd62gylCFrSX",
+          "name": "Supabase Personal AI OS"
+        }
+      }
     },
     {
       "parameters": {
@@ -235,8 +267,10 @@
           "mode": "list",
           "cachedResultName": "personal-agent-v2"
         },
-        "text": "={{ $('Gemini \u2014 Synthesize Daily Briefing').first().json.text }}",
-        "otherOptions": {}
+        "text": "={{ String($('Gemini — Synthesize Daily Briefing').item.json.text || '').replace(/\\*\\*([^*]+)\\*\\*/g, '*$1*') }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
       },
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.5,
@@ -245,12 +279,41 @@
         0
       ],
       "id": "daily-send-slack",
-      "name": "Slack \u2014 Post Daily Briefing"
+      "name": "Slack — Post Daily Briefing",
+      "credentials": {
+        "slackApi": {
+          "id": "Gd1CqWPy9DavkdrJ",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "nvidia/nemotron-3.5-lightning-30b-a3b"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1060,
+        240
+      ],
+      "id": "daily-nvidia-fallback",
+      "name": "NVIDIA NIM Fallback Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "nvidiaNimCred001",
+          "name": "NVIDIA NIM API"
+        }
+      }
     }
   ],
-  "pinData": {},
   "connections": {
-    "Every 30 Mins \u2014 8AM Catch-Up Trigger": {
+    "Every 5 Mins — 8AM Catch-Up Trigger": {
       "main": [
         [
           {
@@ -261,7 +324,7 @@
         ]
       ]
     },
-    "Webhook \u2014 Manual / On-Demand Briefing": {
+    "Webhook — Manual / On-Demand Briefing": {
       "main": [
         [
           {
@@ -276,14 +339,14 @@
       "main": [
         [
           {
-            "node": "Supabase \u2014 Check If Sent Today",
+            "node": "Supabase — Check If Sent Today",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Supabase \u2014 Check If Sent Today": {
+    "Supabase — Check If Sent Today": {
       "main": [
         [
           {
@@ -321,14 +384,14 @@
       "main": [
         [
           {
-            "node": "Gmail \u2014 Fetch Yesterday & Today Emails",
+            "node": "Gmail — Fetch Yesterday & Today Emails",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Gmail \u2014 Fetch Yesterday & Today Emails": {
+    "Gmail — Fetch Yesterday & Today Emails": {
       "main": [
         [
           {
@@ -343,7 +406,7 @@
       "main": [
         [
           {
-            "node": "Gemini \u2014 Synthesize Daily Briefing",
+            "node": "Gemini — Synthesize Daily Briefing",
             "type": "main",
             "index": 0
           }
@@ -354,44 +417,103 @@
       "ai_languageModel": [
         [
           {
-            "node": "Gemini \u2014 Synthesize Daily Briefing",
+            "node": "Gemini — Synthesize Daily Briefing",
             "type": "ai_languageModel",
             "index": 0
           }
         ]
       ]
     },
-    "Gemini \u2014 Synthesize Daily Briefing": {
+    "Gemini — Synthesize Daily Briefing": {
       "main": [
         [
           {
-            "node": "Supabase \u2014 Archive Daily Briefing",
+            "node": "Supabase — Archive Daily Briefing",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Supabase \u2014 Archive Daily Briefing": {
+    "Supabase — Archive Daily Briefing": {
       "main": [
         [
           {
-            "node": "Slack \u2014 Post Daily Briefing",
+            "node": "Slack — Post Daily Briefing",
             "type": "main",
             "index": 0
           }
         ]
       ]
+    },
+    "NVIDIA NIM Fallback Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini — Synthesize Daily Briefing",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
     }
   },
-  "active": false,
   "settings": {
     "executionOrder": "v1",
     "timezone": "Asia/Kolkata",
     "errorWorkflow": "paV2ErrorMon0009"
   },
-  "meta": {
-    "templateCredsSetupCompleted": false
+  "staticData": {
+    "node:Every 30 Mins — 8AM Catch-Up Trigger": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    },
+    "node:Every 5 Mins — 8AM Catch-Up Trigger": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
   },
-  "tags": []
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "3c48b3d9-b5f5-4f08-911a-b89d0d80ee79",
+  "activeVersionId": "3c48b3d9-b5f5-4f08-911a-b89d0d80ee79",
+  "versionCounter": 7,
+  "triggerCount": 2,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-11-30T19:21:11.998Z",
+      "createdAt": "2026-11-30T19:21:11.998Z",
+      "role": "workflow:owner",
+      "workflowId": "paV2DailyBrief01",
+      "projectId": "p5Pk6LQgmM2i9qon",
+      "project": {
+        "updatedAt": "2026-09-07T12:47:35.517Z",
+        "createdAt": "2026-09-07T12:46:27.571Z",
+        "id": "p5Pk6LQgmM2i9qon",
+        "name": "Harshil Patel <harshilpatel1876@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "40275763-a8aa-492f-9625-45be64285f29"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
 }
