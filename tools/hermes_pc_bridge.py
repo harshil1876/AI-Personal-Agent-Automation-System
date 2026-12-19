@@ -1,4 +1,6 @@
+import base64
 import json
+import mimetypes
 import os
 import re
 import subprocess
@@ -9,6 +11,38 @@ from videos_ai_sync import sync_approved_update
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 HERMES_EXE = r"C:\Users\Harshil\Projects\hermes-agent\.venv\Scripts\hermes.exe"
 PORT = int(os.environ.get("HERMES_BRIDGE_PORT", "8787"))
+
+ALLOWED_PC_ROOTS = [
+    os.path.realpath(r"C:\Users\Harshil\Projects"),
+    os.path.realpath(r"C:\Users\Harshil\Videos AI"),
+    os.path.realpath(r"C:\Users\Harshil\Downloads"),
+]
+
+BLOCKED_NAME_RE = re.compile(
+    r"(^\.env($|\.)|secret|token|credential|\.pem$|\.key$|\.p12$|\.pfx$|\.sqlite|id_rsa)",
+    re.IGNORECASE,
+)
+
+
+def _resolve_safe_path(raw_path: str):
+    """Allow ONLY C:\\Users\\Harshil\\Projects, Videos AI, or Downloads (never Documents or secret files)."""
+    p = str(raw_path or "").strip().strip('"').strip("'")
+    if not p:
+        return None, "Missing path"
+    lower = p.lower().replace("/", "\\")
+    if lower.startswith("projects") or lower.startswith("videos ai") or lower.startswith("downloads"):
+        p = os.path.join(r"C:\Users\Harshil", p)
+    real = os.path.realpath(p)
+    allowed = any(
+        real.lower() == root.lower() or real.lower().startswith(root.lower() + os.sep)
+        for root in ALLOWED_PC_ROOTS
+    )
+    if not allowed:
+        return None, "Access denied: only Projects, Videos AI, and Downloads folders are allowed (Documents and system folders are blocked)."
+    base = os.path.basename(real)
+    if base and BLOCKED_NAME_RE.search(base):
+        return None, f"Access denied: sensitive/secret file '{base}' is blocked."
+    return real, None
 
 
 def _load_local_env() -> dict:
@@ -129,12 +163,89 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                         "action": "status",
                         "bridge": "online",
                         "docker": docker_out.splitlines() if docker_out else [],
-                        "allowed_actions": ["status", "list_projects", "open_url", "sync_videos_ai", "openbot_task"],
+                        "allowed_actions": [
+                            "status",
+                            "list_projects",
+                            "list_files",
+                            "read_file",
+                            "send_file_to_slack",
+                            "open_url",
+                            "sync_videos_ai",
+                            "openbot_task",
+                        ],
+                        "allowed_folders": ALLOWED_PC_ROOTS,
                     })
                 elif action == "list_projects":
                     root = r"C:\Users\Harshil\Projects"
                     dirs = sorted([d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d))])
                     self._send_json(200, {"ok": True, "action": "list_projects", "projects": dirs})
+                elif action == "list_files":
+                    target_path = str(data.get("path") or r"C:\Users\Harshil\Projects")
+                    real, err = _resolve_safe_path(target_path)
+                    if err:
+                        self._send_json(403, {"ok": False, "error": err})
+                        return
+                    if not os.path.isdir(real):
+                        self._send_json(404, {"ok": False, "error": f"Folder not found: {real}"})
+                        return
+                    entries = []
+                    for name in sorted(os.listdir(real)):
+                        if BLOCKED_NAME_RE.search(name):
+                            continue
+                        full = os.path.join(real, name)
+                        is_dir = os.path.isdir(full)
+                        size = 0 if is_dir else os.path.getsize(full)
+                        entries.append({"name": name, "type": "dir" if is_dir else "file", "sizeBytes": size})
+                    self._send_json(200, {"ok": True, "action": "list_files", "path": real, "entries": entries[:100]})
+                elif action == "read_file":
+                    target_path = str(data.get("path") or "")
+                    real, err = _resolve_safe_path(target_path)
+                    if err:
+                        self._send_json(403, {"ok": False, "error": err})
+                        return
+                    if not os.path.isfile(real):
+                        self._send_json(404, {"ok": False, "error": f"File not found: {real}"})
+                        return
+                    size = os.path.getsize(real)
+                    if size > 2 * 1024 * 1024:
+                        self._send_json(400, {"ok": False, "error": "File is larger than 2 MB for text reading; use send_file_to_slack instead."})
+                        return
+                    with open(real, "r", encoding="utf-8", errors="replace") as f:
+                        content = f.read(12000)
+                    self._send_json(200, {
+                        "ok": True,
+                        "action": "read_file",
+                        "path": real,
+                        "fileName": os.path.basename(real),
+                        "sizeBytes": size,
+                        "truncated": size > 12000,
+                        "content": content,
+                    })
+                elif action == "send_file_to_slack":
+                    target_path = str(data.get("path") or "")
+                    real, err = _resolve_safe_path(target_path)
+                    if err:
+                        self._send_json(403, {"ok": False, "error": err})
+                        return
+                    if not os.path.isfile(real):
+                        self._send_json(404, {"ok": False, "error": f"File not found: {real}"})
+                        return
+                    size = os.path.getsize(real)
+                    if size > 20 * 1024 * 1024:
+                        self._send_json(400, {"ok": False, "error": "File exceeds 20 MB Slack upload limit."})
+                        return
+                    with open(real, "rb") as f:
+                        b64 = base64.b64encode(f.read()).decode("ascii")
+                    mime, _ = mimetypes.guess_type(real)
+                    self._send_json(200, {
+                        "ok": True,
+                        "action": "send_file_to_slack",
+                        "path": real,
+                        "fileName": os.path.basename(real),
+                        "mimeType": mime or "application/octet-stream",
+                        "sizeBytes": size,
+                        "base64": b64,
+                    })
                 elif action == "open_url":
                     url = str(data.get("url") or "").strip()
                     if not (url.startswith("https://") or url.startswith("http://localhost")):
