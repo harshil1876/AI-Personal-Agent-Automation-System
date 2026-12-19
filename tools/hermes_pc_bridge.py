@@ -108,6 +108,7 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/pc-operator":
+            local_env = _load_local_env()
             expected_secret = os.environ.get("CONTENT_OS_SYNC_SECRET") or local_env.get("CONTENT_OS_SYNC_SECRET", "")
             provided_secret = self.headers.get("x-content-os-secret", "")
             if expected_secret and provided_secret != expected_secret:
