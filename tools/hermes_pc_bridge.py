@@ -45,6 +45,97 @@ def _resolve_safe_path(raw_path: str):
     return real, None
 
 
+def _write_report_pdf(pdf_path: str, title: str, content: str):
+    """Render clean executive PDF from Markdown-ish report text using ReportLab."""
+    from xml.sax.saxutils import escape
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import inch
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+    doc = SimpleDocTemplate(
+        pdf_path,
+        pagesize=A4,
+        leftMargin=0.75 * inch,
+        rightMargin=0.75 * inch,
+        topMargin=0.75 * inch,
+        bottomMargin=0.75 * inch,
+        title=title,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "ReportTitle",
+        parent=styles["Title"],
+        fontName="Helvetica-Bold",
+        fontSize=18,
+        leading=22,
+        textColor=colors.HexColor("#111827"),
+        spaceAfter=10,
+    )
+    h2_style = ParagraphStyle(
+        "ReportH2",
+        parent=styles["Heading2"],
+        fontName="Helvetica-Bold",
+        fontSize=13,
+        leading=17,
+        textColor=colors.HexColor("#DC2626"),
+        spaceBefore=12,
+        spaceAfter=6,
+    )
+    h3_style = ParagraphStyle(
+        "ReportH3",
+        parent=styles["Heading3"],
+        fontName="Helvetica-Bold",
+        fontSize=11,
+        leading=15,
+        textColor=colors.HexColor("#1F2937"),
+        spaceBefore=8,
+        spaceAfter=4,
+    )
+    body_style = ParagraphStyle(
+        "ReportBody",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=10,
+        leading=14.5,
+        textColor=colors.HexColor("#1F2937"),
+        spaceAfter=6,
+    )
+    bullet_style = ParagraphStyle(
+        "ReportBullet",
+        parent=body_style,
+        leftIndent=14,
+        firstLineIndent=-8,
+        spaceAfter=4,
+    )
+
+    def fmt_inline(txt: str) -> str:
+        s = escape(txt)
+        s = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", s)
+        s = re.sub(r"`([^`]+)`", r"<font name='Courier'>\1</font>", s)
+        return s
+
+    story = [Paragraph(escape(title), title_style), Spacer(1, 6)]
+    for raw_line in str(content or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            story.append(Spacer(1, 4))
+            continue
+        if line.startswith("### "):
+            story.append(Paragraph(fmt_inline(line[4:]), h3_style))
+        elif line.startswith("## "):
+            story.append(Paragraph(fmt_inline(line[3:]), h2_style))
+        elif line.startswith("# "):
+            story.append(Paragraph(fmt_inline(line[2:]), h2_style))
+        elif line.startswith("- ") or line.startswith("* ") or line.startswith("• "):
+            story.append(Paragraph("• " + fmt_inline(line[2:].strip()), bullet_style))
+        else:
+            story.append(Paragraph(fmt_inline(line), body_style))
+
+    doc.build(story)
+
+
 def _load_local_env() -> dict:
     vals = {}
     for env_path in (
@@ -169,6 +260,7 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                             "list_files",
                             "read_file",
                             "send_file_to_slack",
+                            "save_and_send_report",
                             "open_url",
                             "sync_videos_ai",
                             "openbot_task",
@@ -243,6 +335,51 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                         "path": real,
                         "fileName": os.path.basename(real),
                         "mimeType": mime or "application/octet-stream",
+                        "sizeBytes": size,
+                        "base64": b64,
+                    })
+                elif action == "save_and_send_report":
+                    title = str(data.get("title") or data.get("fileName") or "Agent Analysis Report").strip()
+                    content = str(data.get("content") or "").strip()
+                    if not content:
+                        self._send_json(400, {"ok": False, "error": "Missing report content"})
+                        return
+                    fmt = str(data.get("format") or "pdf").strip().lower().lstrip(".")
+                    if fmt not in ("md", "pdf"):
+                        fmt = "pdf"
+                    target_folder = str(data.get("folder") or r"C:\Users\Harshil\Downloads\Agent-Reports").strip()
+                    safe_folder, err = _resolve_safe_path(target_folder)
+                    if err:
+                        self._send_json(403, {"ok": False, "error": err})
+                        return
+                    os.makedirs(safe_folder, exist_ok=True)
+                    safe_base = re.sub(r'[<>:"/\\|?*]+', "", title).strip()
+                    safe_base = re.sub(r"\s+", "-", safe_base).strip("-")[:80] or "Agent-Report"
+                    if BLOCKED_NAME_RE.search(safe_base):
+                        safe_base = "Agent-Report"
+                    file_name = f"{safe_base}.{fmt}"
+                    out_path = os.path.join(safe_folder, file_name)
+                    out_real, err2 = _resolve_safe_path(out_path)
+                    if err2:
+                        self._send_json(403, {"ok": False, "error": err2})
+                        return
+                    if fmt == "pdf":
+                        _write_report_pdf(out_real, title, content)
+                        mime = "application/pdf"
+                    else:
+                        with open(out_real, "w", encoding="utf-8") as f:
+                            f.write(f"# {title}\n\n{content}\n")
+                        mime = "text/markdown"
+                    size = os.path.getsize(out_real)
+                    with open(out_real, "rb") as f:
+                        b64 = base64.b64encode(f.read()).decode("ascii")
+                    self._send_json(200, {
+                        "ok": True,
+                        "action": "send_file_to_slack",
+                        "reportAction": "save_and_send_report",
+                        "path": out_real,
+                        "fileName": file_name,
+                        "mimeType": mime,
                         "sizeBytes": size,
                         "base64": b64,
                     })
