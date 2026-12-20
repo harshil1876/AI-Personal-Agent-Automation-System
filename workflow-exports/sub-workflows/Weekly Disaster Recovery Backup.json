@@ -1,0 +1,111 @@
+{
+  "id": "paV2WeeklyBackup15",
+  "name": "Personal Agent V2 - Weekly Disaster Recovery Backup",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
+  },
+  "nodes": [
+    {
+      "id": "bk-cron",
+      "name": "Every Sunday 3AM IST — Weekly Backup",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -480,
+        -100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                0
+              ],
+              "triggerAtHour": 3,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bk-wh",
+      "name": "Webhook — Manual Backup",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "bk-wh-0015",
+      "position": [
+        -480,
+        120
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "run-weekly-backup",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "bk-call",
+      "name": "Trigger Local Disaster Recovery Backup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -180,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8787/pc-operator",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-content-os-secret",
+              "value": "YOUR_SYNC_SECRET"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"action\":\"run_backup\"}",
+        "options": {
+          "timeout": 60000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every Sunday 3AM IST — Weekly Backup": {
+      "main": [
+        [
+          {
+            "node": "Trigger Local Disaster Recovery Backup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Manual Backup": {
+      "main": [
+        [
+          {
+            "node": "Trigger Local Disaster Recovery Backup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

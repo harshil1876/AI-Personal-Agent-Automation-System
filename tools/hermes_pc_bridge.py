@@ -309,6 +309,7 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                             "read_file",
                             "send_file_to_slack",
                             "save_and_send_report",
+                            "run_backup",
                             "open_url",
                             "sync_videos_ai",
                             "openbot_task",
@@ -438,6 +439,10 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                         "sizeBytes": size,
                         "base64": b64,
                     })
+                elif action == "run_backup":
+                    from weekly_backup import run_backup as _run_weekly_backup
+                    res = _run_weekly_backup()
+                    self._send_json(200, res)
                 elif action == "open_url":
                     url = str(data.get("url") or "").strip()
                     if not (url.startswith("https://") or url.startswith("http://localhost")):

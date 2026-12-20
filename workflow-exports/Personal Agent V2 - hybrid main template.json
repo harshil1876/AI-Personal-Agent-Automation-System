@@ -488,7 +488,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const allowed = ['C0C0657PKV3', 'C0CQ0QN78HJ'];\nreturn $input.all().filter(item => {\n  const j = item.json || {};\n  return allowed.includes(j.channel) && !j.bot_id && j.subtype !== 'bot_message';\n});"
+        "jsCode": "const allowedChannels = ['C0C0657PKV3', 'C0CQ0QN78HJ'];\nconst allowedUsers = ['U0BL2MJDCKA']; // STRICT CEO-ONLY LOCK (Harshil Patel)\nreturn $input.all().filter(item => {\n  const j = item.json || {};\n  return allowedChannels.includes(j.channel) && allowedUsers.includes(j.user) && !j.bot_id && j.subtype !== 'bot_message';\n});"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -497,7 +497,7 @@
         0
       ],
       "id": "hybrid-channel-filter",
-      "name": "Filter Allowed Channels"
+      "name": "Filter Allowed Channels & CEO User ID"
     },
     {
       "id": "hybrid-tool-pc-operator",
@@ -509,7 +509,7 @@
         420
       ],
       "parameters": {
-        "toolDescription": "Run safe local PC Operator actions on Harshil's computer (ALLOWED FOLDERS ONLY: C:\\Users\\Harshil\\Projects, C:\\Users\\Harshil\\Videos AI, C:\\Users\\Harshil\\Downloads — Documents and secret files are strictly blocked). Send JSON body with action: 'status', 'list_projects', 'list_files' (with path), 'read_file' (with path to read file data), 'send_file_to_slack' (with path to upload an existing file to #personal-agent-v2), 'save_and_send_report' (with title, content in Markdown, format: 'pdf' or 'md', optional folder — saves the combined analysis report on PC and uploads the file straight to #personal-agent-v2 on Harshil's phone), 'open_url' (with url), 'sync_videos_ai', or 'openbot_task' (with task).",
+        "toolDescription": "Run safe local PC Operator actions on Harshil's computer (ALLOWED FOLDERS ONLY: C:\\Users\\Harshil\\Projects, C:\\Users\\Harshil\\Videos AI, C:\\Users\\Harshil\\Downloads — Documents and secret files are strictly blocked). Send JSON body with action: 'status', 'list_projects', 'list_files' (with path), 'read_file' (with path to read file data), 'send_file_to_slack' (with path to upload an existing file to #personal-agent-v2), 'save_and_send_report' (with title, content in Markdown, format: 'pdf' or 'md', optional folder — saves the combined analysis report on PC and uploads the file straight to #personal-agent-v2 on Harshil's phone), 'run_backup' (create disaster-recovery backup snapshot), 'open_url' (with url), 'sync_videos_ai', or 'openbot_task' (with task).",
         "method": "POST",
         "url": "http://127.0.0.1:5678/webhook/pc-operator",
         "sendBody": true,
@@ -552,6 +552,83 @@
         "specifyBody": "json",
         "jsonBody": "={\"force\": true}"
       }
+    },
+    {
+      "id": "hybrid-if-voice",
+      "name": "Is Phone Voice Note Audio?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -260,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-is-audio",
+              "leftValue": "={{ Array.isArray($json.files) && $json.files.some(f => String(f.mimetype || '').startsWith('audio/') || /\\.(m4a|mp3|wav|ogg|webm|mp4|aac|flac)$/i.test(String(f.name || ''))) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "hybrid-dl-voice",
+      "name": "Slack — Download Voice Note Audio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        -260
+      ],
+      "authentication": "predefinedCredentialType",
+      "credentials": {
+        "slackApi": {
+          "id": "Gd1CqWPy9DavkdrJ",
+          "name": "Slack account"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($json.files.find(f => String(f.mimetype || '').startsWith('audio/') || /\\.(m4a|mp3|wav|ogg|webm|mp4|aac|flac)$/i.test(String(f.name || ''))) || $json.files[0]).url_private_download || $json.files[0].url_private }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "slackApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "hybrid-fwd-voice",
+      "name": "Send Voice Note to Groq Whisper + Gemini Second Brain",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        -260
+      ],
+      "parameters": {
+        "jsCode": "const ev = $('Is Phone Voice Note Audio?').first().json;\nconst f = (ev.files || []).find(x => String(x.mimetype || '').startsWith('audio/') || /\\.(m4a|mp3|wav|ogg|webm|mp4|aac|flac)$/i.test(String(x.name || ''))) || (ev.files || [])[0] || {};\nconst bin = $input.first().binary || {};\nconst binKey = Object.keys(bin)[0] || 'data';\nconst buf = await this.helpers.getBinaryDataBuffer(0, binKey);\nconst audioBase64 = buf.toString('base64');\nconst mimeType = f.mimetype || bin[binKey]?.mimeType || 'audio/mp4';\nconst fileName = f.name || 'slack-voice-note.m4a';\n\nconst res = await this.helpers.httpRequest({\n  method: 'POST',\n  url: 'http://127.0.0.1:5678/webhook/voice-note-brain',\n  headers: { 'Content-Type': 'application/json' },\n  body: {\n    audioBase64,\n    mimeType,\n    fileName,\n    title: ev.text ? ev.text.slice(0, 80) : `Voice Note (${fileName})`,\n    source: 'Slack Mobile Voice Note',\n    channel: ev.channel || 'C0C0657PKV3',\n  },\n  json: true,\n  timeout: 110000,\n});\nreturn [{ json: { ok: true, voiceHandled: true, result: res } }];"
+      }
     }
   ],
   "connections": {
@@ -559,7 +636,7 @@
       "main": [
         [
           {
-            "node": "Filter Allowed Channels",
+            "node": "Filter Allowed Channels & CEO User ID",
             "type": "main",
             "index": 0
           }
@@ -742,17 +819,6 @@
         ]
       ]
     },
-    "Filter Allowed Channels": {
-      "main": [
-        [
-          {
-            "node": "Prepare Runtime Context",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "PC Operator Tool": {
       "ai_tool": [
         [
@@ -781,6 +847,46 @@
           {
             "node": "AI Agent",
             "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Allowed Channels & CEO User ID": {
+      "main": [
+        [
+          {
+            "node": "Is Phone Voice Note Audio?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Phone Voice Note Audio?": {
+      "main": [
+        [
+          {
+            "node": "Slack — Download Voice Note Audio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Runtime Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack — Download Voice Note Audio": {
+      "main": [
+        [
+          {
+            "node": "Send Voice Note to Groq Whisper + Gemini Second Brain",
+            "type": "main",
             "index": 0
           }
         ]

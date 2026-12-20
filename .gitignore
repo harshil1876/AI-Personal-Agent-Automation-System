@@ -17,3 +17,6 @@ __pycache__/
 # Local n8n exports may contain credential metadata or private data.
 workflows/local/
 workflow-exports/local/
+
+backups/
+
