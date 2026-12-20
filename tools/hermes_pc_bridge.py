@@ -1,4 +1,5 @@
 import base64
+import datetime
 import json
 import mimetypes
 import os
@@ -17,11 +18,58 @@ ALLOWED_PC_ROOTS = [
     os.path.realpath(r"C:\Users\Harshil\Videos AI"),
     os.path.realpath(r"C:\Users\Harshil\Downloads"),
 ]
+AGENT_REPORTS_ROOT = os.path.realpath(r"C:\Users\Harshil\Downloads\Agent-Reports")
 
 BLOCKED_NAME_RE = re.compile(
     r"(^\.env($|\.)|secret|token|credential|\.pem$|\.key$|\.p12$|\.pfx$|\.sqlite|id_rsa)",
     re.IGNORECASE,
 )
+
+SECRET_VALUE_PATTERNS = [
+    re.compile(r"\bgsk_[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bsk-or-v1-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bsk-(?:proj-|poe-)?[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bnvapi-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{25,}\b"),
+    re.compile(r"\bAQ\.Ab[0-9A-Za-z_-]{20,}\b"),
+    re.compile(r"\bntn_[0-9A-Za-z_-]{20,}\b"),
+    re.compile(r"\bEAA[A-Za-z0-9]{40,}\b"),
+    re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{15,}\b"),
+    re.compile(r"\bapify_api_[0-9A-Za-z_-]{20,}\b"),
+    re.compile(r"\bvidiq_[0-9A-Za-z_-]{15,}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}\b"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+]
+
+ALWAYS_BLOCKED_PROMPT_RE = re.compile(
+    r"(\.env\b|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|private[_ -]?key|password|secret[_ -]?key|print\s+env|\bdocuments\\|\bdocuments/|\\documents\b)",
+    re.IGNORECASE,
+)
+
+MUTATION_PROMPT_RE = re.compile(
+    r"(\bdelete\b|\bremove\b|\brm\s+-|\bdel\s+|\bremove-item\b|\boverwrite\b|\bmodify\b|\bedit\s+file|\bwrite\s+to\b|\brename\b|\bmove\s+file|\bgit\s+push|\bformat\b|\bshutdown\b|\btaskkill\b|\breg\s+add|\bchmod\b)",
+    re.IGNORECASE,
+)
+
+
+def _redact_secrets(text: str) -> str:
+    s = str(text or "")
+    for pat in SECRET_VALUE_PATTERNS:
+        s = pat.sub("[REDACTED_SECRET]", s)
+    return s
+
+
+def _contains_raw_secret(text: str) -> bool:
+    s = str(text or "")
+    return any(pat.search(s) for pat in SECRET_VALUE_PATTERNS)
+
+
+def _check_prompt_guardrail(prompt: str, ceo_approved: bool = False):
+    if ALWAYS_BLOCKED_PROMPT_RE.search(prompt or ""):
+        return "Blocked by Security Guardrail: reading secrets, API keys, tokens, .env files, passwords, or the Documents folder is strictly forbidden."
+    if not ceo_approved and MUTATION_PROMPT_RE.search(prompt or ""):
+        return "CEO Permission Required: modifying, editing, overwriting, renaming, or deleting local files/system state is blocked until Harshil explicitly confirms in Slack."
+    return None
 
 
 def _resolve_safe_path(raw_path: str):
@@ -303,7 +351,7 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                         self._send_json(400, {"ok": False, "error": "File is larger than 2 MB for text reading; use send_file_to_slack instead."})
                         return
                     with open(real, "r", encoding="utf-8", errors="replace") as f:
-                        content = f.read(12000)
+                        content = _redact_secrets(f.read(12000))
                     self._send_json(200, {
                         "ok": True,
                         "action": "read_file",
@@ -326,6 +374,13 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                     if size > 20 * 1024 * 1024:
                         self._send_json(400, {"ok": False, "error": "File exceeds 20 MB Slack upload limit."})
                         return
+                    ext = os.path.splitext(real)[1].lower()
+                    if ext in (".txt", ".md", ".json", ".yaml", ".yml", ".csv", ".py", ".ts", ".tsx", ".js", ".ps1", ".sh", ".ini", ".cfg", ".log"):
+                        with open(real, "r", encoding="utf-8", errors="ignore") as tf:
+                            sample = tf.read(200000)
+                        if _contains_raw_secret(sample):
+                            self._send_json(403, {"ok": False, "error": "Blocked by Anti-Leak Guardrail: this file appears to contain raw API keys or credentials and cannot be uploaded to Slack."})
+                            return
                     with open(real, "rb") as f:
                         b64 = base64.b64encode(f.read()).decode("ascii")
                     mime, _ = mimetypes.guess_type(real)
@@ -340,25 +395,25 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                     })
                 elif action == "save_and_send_report":
                     title = str(data.get("title") or data.get("fileName") or "Agent Analysis Report").strip()
-                    content = str(data.get("content") or "").strip()
+                    content = _redact_secrets(str(data.get("content") or "").strip())
                     if not content:
                         self._send_json(400, {"ok": False, "error": "Missing report content"})
                         return
                     fmt = str(data.get("format") or "pdf").strip().lower().lstrip(".")
                     if fmt not in ("md", "pdf"):
                         fmt = "pdf"
-                    target_folder = str(data.get("folder") or r"C:\Users\Harshil\Downloads\Agent-Reports").strip()
-                    safe_folder, err = _resolve_safe_path(target_folder)
-                    if err:
-                        self._send_json(403, {"ok": False, "error": err})
-                        return
-                    os.makedirs(safe_folder, exist_ok=True)
+                    # Security Guardrail: ALWAYS write generated reports strictly inside Downloads\Agent-Reports (never into Projects or Videos AI) and NEVER overwrite existing files!
+                    os.makedirs(AGENT_REPORTS_ROOT, exist_ok=True)
                     safe_base = re.sub(r'[<>:"/\\|?*]+', "", title).strip()
                     safe_base = re.sub(r"\s+", "-", safe_base).strip("-")[:80] or "Agent-Report"
                     if BLOCKED_NAME_RE.search(safe_base):
                         safe_base = "Agent-Report"
                     file_name = f"{safe_base}.{fmt}"
-                    out_path = os.path.join(safe_folder, file_name)
+                    out_path = os.path.join(AGENT_REPORTS_ROOT, file_name)
+                    if os.path.exists(out_path):
+                        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+                        file_name = f"{safe_base}-{stamp}.{fmt}"
+                        out_path = os.path.join(AGENT_REPORTS_ROOT, file_name)
                     out_real, err2 = _resolve_safe_path(out_path)
                     if err2:
                         self._send_json(403, {"ok": False, "error": err2})
@@ -396,15 +451,24 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                     self._send_json(200, {"ok": proc.returncode == 0, "action": "sync_videos_ai", "output": (proc.stdout or proc.stderr)[-2000:]})
                 elif action == "openbot_task":
                     task = str(data.get("task") or "").strip()
+                    ceo_approved = bool(data.get("ceo_approved", False))
                     if not task:
                         self._send_json(400, {"ok": False, "error": "Missing task description"})
                         return
+                    guard_err = _check_prompt_guardrail(task, ceo_approved=ceo_approved)
+                    if guard_err:
+                        self._send_json(403, {"ok": False, "error": guard_err, "requires_ceo_approval": True})
+                        return
+                    safe_prefix = (
+                        "STRICT SECURITY GUARDRAIL: Read-only mode unless explicitly approved. "
+                        "NEVER modify, overwrite, rename, or delete any file. NEVER read Documents folder, .env files, API keys, tokens, or passwords. "
+                    )
                     proc = subprocess.run(
                         [HERMES_EXE, "chat", "--query-file", "-", "--oneshot", "-Q", "--run-budget", "90"],
-                        input=f"PC Operator Task (safe local execution): {task}",
+                        input=f"{safe_prefix}PC Operator Task: {task}",
                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=110
                     )
-                    out = ANSI_RE.sub("", (proc.stdout or proc.stderr or "")).strip()
+                    out = _redact_secrets(ANSI_RE.sub("", (proc.stdout or proc.stderr or "")).strip())
                     self._send_json(200, {"ok": proc.returncode == 0, "action": "openbot_task", "output": out[-3000:]})
                 else:
                     self._send_json(400, {"ok": False, "error": f"Unknown PC Operator action: {action}"})
@@ -425,16 +489,28 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
             return
 
         prompt = str(data.get("prompt") or data.get("userMessage") or "").strip()
+        ceo_approved = bool(data.get("ceo_approved", False))
         if not prompt:
             self._send_json(400, {"ok": False, "error": "Missing prompt"})
             return
+
+        guard_err = _check_prompt_guardrail(prompt, ceo_approved=ceo_approved)
+        if guard_err:
+            self._send_json(403, {"ok": False, "error": guard_err, "requires_ceo_approval": True})
+            return
+
+        guarded_prompt = (
+            "STRICT SECURITY GUARDRAIL: NEVER access C:\\Users\\Harshil\\Documents, .env files, API keys, tokens, or passwords. "
+            + ("CEO has approved this specific action. " if ceo_approved else "READ-ONLY MODE: Do NOT edit, modify, overwrite, rename, or delete any file on disk. ")
+            + prompt
+        )
 
         try:
             env = os.environ.copy()
             env["PYTHONIOENCODING"] = "utf-8"
             proc = subprocess.run(
                 [HERMES_EXE, "chat", "--query-file", "-", "--oneshot", "-Q", "--run-budget", "90"],
-                input=prompt,
+                input=guarded_prompt,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -442,13 +518,13 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                 timeout=110,
                 env=env,
             )
-            output = ANSI_RE.sub("", (proc.stdout or "")).strip()
+            output = _redact_secrets(ANSI_RE.sub("", (proc.stdout or "")).strip())
             output = re.sub(r"\n?session_id:\s*\S+\s*$", "", output).strip()
-            stderr = ANSI_RE.sub("", (proc.stderr or "")).strip()
+            stderr = _redact_secrets(ANSI_RE.sub("", (proc.stderr or "")).strip())
             if "gateway_elevated" in output or (proc.returncode != 0 and not output):
                 # Smart fallback to local OpenClaw agent so PC execution works immediately
                 oc = subprocess.run(
-                    ["openclaw.cmd", "agent", "--agent", "main", "--message", prompt, "--json"],
+                    ["openclaw.cmd", "agent", "--agent", "main", "--message", guarded_prompt, "--json"],
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -456,12 +532,12 @@ class HermesBridgeHandler(BaseHTTPRequestHandler):
                     timeout=120,
                     env=env,
                 )
-                oc_out = ANSI_RE.sub("", (oc.stdout or "")).strip()
+                oc_out = _redact_secrets(ANSI_RE.sub("", (oc.stdout or "")).strip())
                 if oc.returncode == 0 and oc_out:
                     try:
                         parsed = json.loads(oc_out[oc_out.find("{"):])
                         payloads = parsed.get("result", {}).get("payloads") or parsed.get("payloads") or []
-                        text = "\n".join(p.get("text", "") for p in payloads if isinstance(p, dict) and p.get("text")).strip()
+                        text = _redact_secrets("\n".join(p.get("text", "") for p in payloads if isinstance(p, dict) and p.get("text")).strip())
                         self._send_json(200, {"ok": True, "engine": "openclaw-pc-fallback", "output": (text or oc_out)[-3500:]})
                         return
                     except Exception:
