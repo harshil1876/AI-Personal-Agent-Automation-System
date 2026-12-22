@@ -1,0 +1,55 @@
+{
+  "id": "paV2ApifyTool16",
+  "name": "Personal Agent V2 - Apify Scraper Tool",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
+  },
+  "nodes": [
+    {
+      "id": "apify-wh",
+      "name": "Webhook — Apify Scraper Tool",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "apify-wh-0016",
+      "position": [
+        -480,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "apify-tool",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "apify-run",
+      "name": "Run Credit-Guarded Apify Actor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -180,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst body = input.body || input || {};\nconst APIFY_KEY = 'YOUR_APIFY_PERSONAL_AGENT_KEY';\nconst SUPA_URL = 'YOUR_SUPABASE_URL';\nconst SUPA_KEY = 'YOUR_SUPABASE_SERVICE_KEY';\n\nconst mode = String(body.mode || 'web_browse').trim().toLowerCase(); // status | web_browse | website | youtube | instagram | x | custom_actor\nconst query = String(body.query || body.url || '').trim();\nconst maxItems = Math.min(10, Math.max(1, Number(body.maxItems || 5)));\nconst force = Boolean(body.force || false);\n\nconst redact = (txt) => String(txt || '')\n  .replace(/\\b(gsk_|sk-or-v1-|nvapi-|ntn_|apify_api_|vidiq_|xox[baprs]-|AQ\\.Ab)[A-Za-z0-9_-]{12,}\\b/g, '[REDACTED_SECRET]')\n  .replace(/\\bEAA[A-Za-z0-9]{40,}\\b/g, '[REDACTED_SECRET]');\n\n// 1. Always support live quota/status check (0 credits)\nif (mode === 'status') {\n  try {\n    const me = await this.helpers.httpRequest({\n      method: 'GET',\n      url: `https://api.apify.com/v2/users/me?token=${APIFY_KEY}`,\n      json: true,\n      timeout: 15000,\n    });\n    const lim = await this.helpers.httpRequest({\n      method: 'GET',\n      url: `https://api.apify.com/v2/users/me/limits?token=${APIFY_KEY}`,\n      json: true,\n      timeout: 15000,\n    });\n    const usedUsd = Number(lim?.data?.current?.monthlyUsageUsd || 0);\n    const maxUsd = Number(lim?.data?.limits?.maxMonthlyUsageUsd || 5);\n    return [{\n      json: {\n        ok: true,\n        mode: 'status',\n        username: me?.data?.username || '',\n        plan: me?.data?.plan?.id || 'FREE',\n        monthlyUsageUsd: Math.round(usedUsd * 1000) / 1000,\n        monthlyLimitUsd: maxUsd,\n        remainingUsd: Math.round(Math.max(0, maxUsd - usedUsd) * 1000) / 1000,\n      }\n    }];\n  } catch (e) {\n    return [{ json: { ok: false, error: redact(e.message || e) } }];\n  }\n}\n\nif (!query && mode !== 'custom_actor') {\n  return [{ json: { ok: false, error: 'Missing query or url for Apify scrape.' } }];\n}\n\n// 2. Free-Tier Credit Guardrail: block if >= $4.50 of $5.00 monthly limit used (unless force: true)\ntry {\n  const lim = await this.helpers.httpRequest({\n    method: 'GET',\n    url: `https://api.apify.com/v2/users/me/limits?token=${APIFY_KEY}`,\n    json: true,\n    timeout: 10000,\n  });\n  const usedUsd = Number(lim?.data?.current?.monthlyUsageUsd || 0);\n  const maxUsd = Number(lim?.data?.limits?.maxMonthlyUsageUsd || 5);\n  if (!force && usedUsd >= (maxUsd - 0.50)) {\n    return [{\n      json: {\n        ok: false,\n        error: `Apify Free-Tier Credit Guardrail: $${usedUsd.toFixed(2)} / $${maxUsd.toFixed(2)} used this month. Holding remaining $0.50 reserve.`,\n      }\n    }];\n  }\n} catch (e) {}\n\n// 3. Map mode -> low-cost Apify Actor + minimal input\nlet actorId = '';\nlet actorInput = {};\nif (mode === 'web_browse') {\n  actorId = 'apify~rag-web-browser';\n  actorInput = { query, maxResults: Math.min(5, maxItems), outputFormats: ['markdown'] };\n} else if (mode === 'website') {\n  actorId = 'apify~website-content-crawler';\n  actorInput = { startUrls: [{ url: query }], maxCrawlPages: Math.min(3, maxItems), maxCrawlDepth: 1 };\n} else if (mode === 'youtube') {\n  actorId = 'streamers~youtube-scraper';\n  actorInput = query.startsWith('http')\n    ? { startUrls: [{ url: query }], maxResults: maxItems }\n    : { searchQueries: [query], maxResults: maxItems };\n} else if (mode === 'instagram') {\n  actorId = 'apify~instagram-scraper';\n  actorInput = query.startsWith('http')\n    ? { directUrls: [query], resultsLimit: maxItems }\n    : { directUrls: [`https://www.instagram.com/${query.replace(/^@/, '')}/`], resultsLimit: maxItems };\n} else if (mode === 'x') {\n  actorId = 'apidojo~tweet-scraper';\n  actorInput = query.startsWith('http')\n    ? { startUrls: [query], maxItems }\n    : { searchTerms: [query], maxItems };\n} else if (mode === 'custom_actor') {\n  actorId = String(body.actorId || '').trim().replace('/', '~');\n  actorInput = body.input && typeof body.input === 'object' ? body.input : {};\n  if (!actorId) return [{ json: { ok: false, error: 'Missing actorId for custom_actor mode.' } }];\n} else {\n  return [{ json: { ok: false, error: `Unknown Apify mode: ${mode}` } }];\n}\n\ntry {\n  const runUrl = `https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/run-sync-get-dataset-items?token=${APIFY_KEY}&timeout=60&memory=512`;\n  const items = await this.helpers.httpRequest({\n    method: 'POST',\n    url: runUrl,\n    headers: { 'Content-Type': 'application/json' },\n    body: actorInput,\n    json: true,\n    timeout: 75000,\n  });\n  const list = Array.isArray(items) ? items.slice(0, maxItems) : [items];\n\n  // Compact summary items so Slack / LLM context stays clean\n  const compact = list.map((it) => {\n    if (!it || typeof it !== 'object') return it;\n    const out = {};\n    for (const k of ['title', 'url', 'loadedUrl', 'text', 'markdown', 'description', 'caption', 'viewCount', 'likesCount', 'commentsCount', 'channelName', 'username', 'date', 'publishedAt']) {\n      if (it[k] !== undefined && it[k] !== null && it[k] !== '') {\n        out[k] = typeof it[k] === 'string' ? redact(it[k].slice(0, 1200)) : it[k];\n      }\n    }\n    return Object.keys(out).length ? out : redact(JSON.stringify(it).slice(0, 1000));\n  });\n\n  // 4. Audit log in Supabase (non-blocking)\n  try {\n    await this.helpers.httpRequest({\n      method: 'POST',\n      url: `${SUPA_URL}/rest/v1/action_audit_log`,\n      headers: { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },\n      body: {\n        workflow_name: 'Personal Agent V2 - Apify Scraper Tool',\n        action_type: 'apify_tool_run',\n        status: 'success',\n        details: `mode:${mode} actor:${actorId} items:${compact.length} q:${query.slice(0, 80)}`,\n      },\n      json: true,\n    });\n  } catch (e) {}\n\n  return [{\n    json: {\n      ok: true,\n      mode,\n      actorId,\n      itemCount: compact.length,\n      items: compact,\n    }\n  }];\n} catch (e) {\n  return [{\n    json: {\n      ok: false,\n      mode,\n      actorId,\n      error: redact(e.message || e),\n    }\n  }];\n}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook — Apify Scraper Tool": {
+      "main": [
+        [
+          {
+            "node": "Run Credit-Guarded Apify Actor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
