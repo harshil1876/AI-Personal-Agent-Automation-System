@@ -1,0 +1,55 @@
+{
+  "id": "paV2VercelTool18",
+  "name": "Personal Agent V2 - Vercel Status Tool",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
+  },
+  "nodes": [
+    {
+      "id": "vc-wh",
+      "name": "Webhook — Vercel Status",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "vc-wh-0018",
+      "position": [
+        -480,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vercel-status",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "vc-run",
+      "name": "Query Vercel Projects & Deployments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -180,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst body = input.body || input || {};\nconst mode = String(body.mode || 'deployments').trim().toLowerCase(); // projects | deployments | status\nconst projectFilter = String(body.project || '').trim().toLowerCase();\nconst VERCEL_TOKEN = '';\n\nif (!VERCEL_TOKEN) {\n  return [{\n    json: {\n      ok: false,\n      needsToken: true,\n      error: 'VERCEL_TOKEN is not configured yet. Create a free read-only token at https://vercel.com/account/tokens and share it to enable live deployment checks.',\n    }\n  }];\n}\n\nconst hdr = { Authorization: `Bearer ${VERCEL_TOKEN}` };\n\ntry {\n  if (mode === 'projects') {\n    const pRes = await this.helpers.httpRequest({\n      method: 'GET',\n      url: 'https://api.vercel.com/v9/projects?limit=20',\n      headers: hdr,\n      json: true,\n      timeout: 15000,\n    });\n    const projects = (pRes.projects || []).map(p => ({\n      name: p.name,\n      framework: p.framework || 'nextjs',\n      latestUrl: p.targets?.production?.alias?.[0] || p.targets?.production?.url || '',\n      latestState: p.targets?.production?.readyState || 'UNKNOWN',\n      updatedAt: p.updatedAt ? new Date(p.updatedAt).toISOString() : '',\n    }));\n    return [{ json: { ok: true, mode: 'projects', count: projects.length, projects } }];\n  }\n\n  const dRes = await this.helpers.httpRequest({\n    method: 'GET',\n    url: 'https://api.vercel.com/v6/deployments?limit=15',\n    headers: hdr,\n    json: true,\n    timeout: 15000,\n  });\n  let deps = (dRes.deployments || []).map(d => ({\n    name: d.name,\n    state: d.readyState || d.state,\n    target: d.target || 'preview',\n    url: d.url ? `https://${d.url}` : '',\n    createdAt: d.created ? new Date(d.created).toISOString() : '',\n    commitMessage: String(d.meta?.githubCommitMessage || '').slice(0, 120),\n  }));\n  if (projectFilter) {\n    deps = deps.filter(d => String(d.name || '').toLowerCase().includes(projectFilter));\n  }\n  return [{ json: { ok: true, mode, count: deps.length, deployments: deps.slice(0, 10) } }];\n} catch (e) {\n  return [{ json: { ok: false, error: String(e.message || e) } }];\n}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook — Vercel Status": {
+      "main": [
+        [
+          {
+            "node": "Query Vercel Projects & Deployments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

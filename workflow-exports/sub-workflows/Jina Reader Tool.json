@@ -1,0 +1,55 @@
+{
+  "id": "paV2JinaTool17",
+  "name": "Personal Agent V2 - Jina Reader Tool",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
+  },
+  "nodes": [
+    {
+      "id": "jina-wh",
+      "name": "Webhook — Jina Reader",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "jina-wh-0017",
+      "position": [
+        -480,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jina-reader",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "jina-run",
+      "name": "Fetch Clean Markdown via Jina Reader",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -180,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst body = input.body || input || {};\nconst mode = String(body.mode || 'read').trim().toLowerCase(); // read | search\nconst target = String(body.url || body.query || '').trim();\n\nconst redact = (txt) => String(txt || '')\n  .replace(/\\b(gsk_|sk-or-v1-|nvapi-|ntn_|apify_api_|vidiq_|xox[baprs]-|AQ\\.Ab)[A-Za-z0-9_-]{12,}\\b/g, '[REDACTED_SECRET]')\n  .replace(/\\bEAA[A-Za-z0-9]{40,}\\b/g, '[REDACTED_SECRET]');\n\nif (!target) {\n  return [{ json: { ok: false, error: 'Missing url or query for Jina Reader.' } }];\n}\n\ntry {\n  let jinaUrl = '';\n  if (mode === 'search' && !target.startsWith('http')) {\n    jinaUrl = `https://s.jina.ai/${encodeURIComponent(target)}`;\n  } else {\n    if (!/^https?:\\/\\//i.test(target)) {\n      return [{ json: { ok: false, error: 'URL must start with http:// or https://' } }];\n    }\n    // Block localhost / private IP SSRF\n    if (/^https?:\\/\\/(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.|0\\.0\\.0\\.0)/i.test(target)) {\n      return [{ json: { ok: false, error: 'Private/local URLs are blocked for security.' } }];\n    }\n    jinaUrl = `https://r.jina.ai/${target}`;\n  }\n\n  const raw = await this.helpers.httpRequest({\n    method: 'GET',\n    url: jinaUrl,\n    headers: {\n      'User-Agent': 'PersonalAIOS/2.1 (JinaReader)',\n      'Accept': 'text/plain',\n    },\n    timeout: 25000,\n    returnFullResponse: false,\n  });\n\n  const text = redact(typeof raw === 'string' ? raw : JSON.stringify(raw));\n  return [{\n    json: {\n      ok: true,\n      mode: mode === 'search' && !target.startsWith('http') ? 'search' : 'read',\n      source: target,\n      truncated: text.length > 12000,\n      content: text.slice(0, 12000),\n    }\n  }];\n} catch (e) {\n  return [{\n    json: {\n      ok: false,\n      mode,\n      source: target,\n      error: redact(e.message || e),\n      hint: 'If Jina cannot render this JS-heavy or social page, fall back to Apify Scraper Tool.',\n    }\n  }];\n}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook — Jina Reader": {
+      "main": [
+        [
+          {
+            "node": "Fetch Clean Markdown via Jina Reader",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
