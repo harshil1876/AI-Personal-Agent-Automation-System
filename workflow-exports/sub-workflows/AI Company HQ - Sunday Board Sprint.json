@@ -1,0 +1,131 @@
+{
+  "id": "hqSunSprint00019",
+  "name": "AI Company HQ - Sunday Board Sprint",
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "paV2ErrorMon0009"
+  },
+  "nodes": [
+    {
+      "id": "hqs-cron",
+      "name": "Every Sunday 9:30PM IST — Board Sprint",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -640,
+        -80
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                0
+              ],
+              "triggerAtHour": 21,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "hqs-wh",
+      "name": "Webhook — Manual Board Sprint",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "hqs-wh-0019",
+      "position": [
+        -640,
+        120
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hq-sunday-sprint",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "hqs-run",
+      "name": "Run Board Room Sprint (Starts Jan 3, 2027)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const nowIST = $now.setZone('Asia/Kolkata');\nconst today = nowIST.toFormat('yyyy-MM-dd');\nconst input = $input.first().json || {};\nconst body = input.body || input || {};\nconst force = Boolean(body.force || false);\n\nif (!force && today < '2027-01-03') {\n  return []; // Wait until Sunday Jan 3, 2027 cadence start\n}\n\nconst sprintRes = await this.helpers.httpRequest({\n  method: 'POST',\n  url: 'https://ai-company-hq.vercel.app/api/sprint',\n  headers: { 'Content-Type': 'application/json' },\n  body: {},\n  json: true,\n  timeout: 45000,\n}).catch((e) => ({ ok: false, error: String(e.message || e) }));\n\nif (!sprintRes || !sprintRes.ok || !sprintRes.sprint) {\n  return [{ json: { ok: false, slack_text: `🏢 *AI Company HQ Sunday Sprint (${today})* — could not reach Board Room API.` } }];\n}\n\nconst sp = sprintRes.sprint;\nconst bullets = (sp.items || []).map(it => `• *[${it.fromRobot}]* ${it.title}\\n  ↳ ${it.proposal}`).join('\\n');\nconst slackText = `🏢 *AI Company HQ — Weekly Sunday Board Sprint (${sp.weekKey})*\\n\\n` +\n  `*Head Manager Summary:* ${sp.executiveSummary}\\n\\n` +\n  `*Pending CEO Approval (Review in 3D Board Room):*\\n${bullets}`;\n\nreturn [{ json: { ok: true, weekKey: sp.weekKey, slack_text: slackText.slice(0, 3400) } }];"
+      }
+    },
+    {
+      "id": "hqs-slack",
+      "name": "Slack — Post Sunday Board Sprint Card",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "Gd1CqWPy9DavkdrJ",
+          "name": "Slack account"
+        }
+      },
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0C0657PKV3",
+          "mode": "list",
+          "cachedResultName": "personal-agent-v2"
+        },
+        "text": "={{ $json.slack_text }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every Sunday 9:30PM IST — Board Sprint": {
+      "main": [
+        [
+          {
+            "node": "Run Board Room Sprint (Starts Jan 3, 2027)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Manual Board Sprint": {
+      "main": [
+        [
+          {
+            "node": "Run Board Room Sprint (Starts Jan 3, 2027)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Board Room Sprint (Starts Jan 3, 2027)": {
+      "main": [
+        [
+          {
+            "node": "Slack — Post Sunday Board Sprint Card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
